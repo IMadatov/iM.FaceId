@@ -1,4 +1,5 @@
 from app.domain.checks.base import FrameCheck, SequenceCheck
+from app.domain.checks.framing import FaceCenteredCheck, FaceFillRatioCheck
 from app.domain.checks.liveness import (
     LivenessReadyCheck,
     LivenessScoreCheck,
@@ -8,6 +9,8 @@ from app.domain.checks.motion import (
     InterFrameDistanceCheck,
     KeypointsAvailableCheck,
     PlanarityCheck,
+    SameSubjectCheck,
+    ScaleGrowthCheck,
     ViewChangeCheck,
 )
 from app.domain.checks.quality import (
@@ -72,3 +75,44 @@ def build_sequence_chain(params) -> list[SequenceCheck]:
         chain.append(ViewChangeCheck(min_view_change=params.min_view_change))
         chain.append(PlanarityCheck(min_planarity=params.min_planarity))
     return chain
+
+
+def _challenge_frame_chain(params, *, minimum: float, maximum: float) -> list[FrameCheck]:
+    return [
+        *build_quality_chain(params.gate),
+        FaceCenteredCheck(tolerance=params.center_tolerance),
+        FaceFillRatioCheck(minimum=minimum, maximum=maximum),
+        LivenessReadyCheck(),
+        LivenessScoreCheck(threshold=params.gate.liveness_threshold),
+    ]
+
+
+def build_fit_oval_chain(params) -> list[FrameCheck]:
+    """Step 1: face far enough away to sit inside the guide oval."""
+    return _challenge_frame_chain(
+        params, minimum=params.fill_far_min, maximum=params.fill_far_max
+    )
+
+
+def build_approach_chain(params) -> list[FrameCheck]:
+    """Step 2: face close to the camera, filling most of the frame."""
+    return _challenge_frame_chain(
+        params, minimum=params.fill_near_min, maximum=params.fill_near_max
+    )
+
+
+def build_cross_step_chain(params) -> list[SequenceCheck]:
+    """The two frames judged as a pair.
+
+    Deliberately no PlanarityCheck/ViewChangeCheck: moving straight toward
+    the camera produces no parallax for a real face either (design
+    section 2), so a parallax gate here would reject every genuine user.
+
+    Order matters for the error the user sees: scale_growth is the only
+    cross-step failure they can act on ("move closer"), so it reports first.
+    """
+    return [
+        ScaleGrowthCheck(min_growth=params.min_scale_growth),
+        InterFrameDistanceCheck(min_distance=params.min_distance),
+        SameSubjectCheck(max_distance=params.same_subject_max_distance),
+    ]

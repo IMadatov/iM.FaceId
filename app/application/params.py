@@ -51,3 +51,33 @@ class VerifyRequest(SingleFrameRequest):
 class SearchRequest(SingleFrameRequest):
     limit: int
     min_score: float
+
+
+@dataclass(frozen=True)
+class ChallengeParams:
+    """Resolved thresholds for one challenge-response request."""
+
+    gate: GateParams
+    limits: ImageLimits
+    center_tolerance: float
+    fill_far_min: float
+    fill_far_max: float
+    fill_near_min: float
+    fill_near_max: float
+    min_scale_growth: float
+    min_distance: float
+    same_subject_max_distance: float
+
+
+@dataclass(frozen=True)
+class ChallengeStepRequest:
+    """One labelled step: which challenge, and the image that answers it."""
+
+    challenge: str
+    image_base64: str
+
+
+@dataclass(frozen=True)
+class ChallengeRequest:
+    steps: list[ChallengeStepRequest]
+    params: ChallengeParams
