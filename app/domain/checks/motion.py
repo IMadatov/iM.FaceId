@@ -66,3 +66,44 @@ class PlanarityCheck:
                 f"liveness check failed (face looks flat: "
                 f"parallax={residual:.4f} < {self.min_planarity:.4f})"
             )
+
+
+@dataclass(frozen=True)
+class ScaleGrowthCheck:
+    """Require the face to get materially bigger across the sequence.
+
+    This measures *compliance with an instruction*, not depth: a printed
+    photo moved closer grows exactly as much as a real face does. It
+    defeats a photo taped in place, nothing more.
+    """
+
+    min_growth: float
+    name: str = "scale_growth"
+
+    def verify(self, sequence: FrameSequence) -> None:
+        growth = sequence.scale_growth
+        if growth < self.min_growth:
+            raise LivenessFailedError(
+                f"liveness check failed (face did not grow enough: "
+                f"scale_growth={growth:.4f} < {self.min_growth:.4f})"
+            )
+
+
+@dataclass(frozen=True)
+class SameSubjectCheck:
+    """Reject a sequence whose frames are not the same person.
+
+    Pairs with InterFrameDistanceCheck to form a band: too similar means a
+    still replay, too different means the subject was swapped mid-flow.
+    """
+
+    max_distance: float
+    name: str = "same_subject"
+
+    def verify(self, sequence: FrameSequence) -> None:
+        distance = sequence.max_pairwise_distance
+        if distance > self.max_distance:
+            raise LivenessFailedError(
+                f"liveness check failed (frames show different subjects: "
+                f"distance={distance:.4f} > {self.max_distance:.4f})"
+            )

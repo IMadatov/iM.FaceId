@@ -92,6 +92,19 @@ class FrameSequence:
         )
 
     @cached_property
+    def scale_growth(self) -> float:
+        """How much the face grew from the first frame to the last.
+
+        A degenerate first frame returns 0.0 rather than inf: 0.0 denies,
+        and denying is the safe direction for an anti-spoof gate.
+        """
+        first = self.frames[0].min_side
+        last = self.frames[-1].min_side
+        if first <= 0.0:
+            return 0.0
+        return last / first
+
+    @cached_property
     def keypoints(self) -> list[np.ndarray | None]:
         return [f.detected.kps for f in self.frames]
 
