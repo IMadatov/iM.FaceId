@@ -277,3 +277,65 @@ defaults:
   identity. Pair this with enroll/verify if identity matching is required.
 - **No persistence.** Nothing is written to the vector store; no `face_id` or
   embedding is returned.
+
+---
+
+## Challenge-response variant
+
+`POST /v1/faces/liveness/challenge` is a guided two-step alternative to this
+endpoint: one frame framed inside an oval, one frame close to the camera. Full
+request/response reference lives in [CLIENT_API.md](CLIENT_API.md). What
+follows is what it actually buys, and what it does not.
+
+**What each part contributes**
+
+| Mechanism | What it defeats |
+| --- | --- |
+| `LivenessScoreCheck` (MiniFASNet v2, per frame) | Print and screen texture — moiré, paper grain, specular sheen. **This carries almost the whole anti-spoof decision.** |
+| `ScaleGrowthCheck` (cross-step) | A photo taped in place: a mounted print cannot comply with "move closer". |
+| `InterFrameDistanceCheck` (cross-step) | Sending the same frame twice. |
+| `SameSubjectCheck` (cross-step) | Swapping subjects between the two steps. |
+| Framing checks | Not anti-spoof at all — they guarantee the crop MiniFASNet sees is large, centred and in focus. |
+
+**The approach step is not a depth proof.** Moving straight toward a centred
+camera produces no motion parallax: the planarity residual that
+`/v1/faces/liveness` relies on tracks the nose *keypoint*, and under pure
+z-translation a centred nose does not move radially relative to the other
+landmarks. A real face and a flat print both measure `0.0000` at every
+distance from 70 cm to 15 cm. There is therefore deliberately **no** planarity
+or view-change check in the cross-step chain — one would reject every genuine
+user. If geometric 3D evidence is wanted later, it needs a head-rotation step,
+which was considered and declined for this version.
+
+**Out of scope, by decision.** The threat model is photo and screen
+presentation only. Replaying a recording of a genuine session, a deepfake, and
+a virtual camera all pass, because the endpoint is stateless and never issues
+a challenge the attacker could not have predicted. Closing that needs
+server-issued nonces and session state.
+
+**No identity binding.** See the corresponding note in CLIENT_API.md.
+
+---
+
+## Tuning the challenge thresholds
+
+Each challenge request logs one line, numbers only — no image bytes, no
+lengths, no hashes:
+
+```
+challenge outcome=rejected failed_check=cross_step.scale_growth steps=2 growth=1.12 distance=0.19 score=0.91
+```
+
+To tune against real traffic: collect these lines, histogram `growth` for
+`outcome=ok` versus `outcome=rejected`, and move `CHALLENGE_MIN_SCALE_GROWTH`
+to sit below the 5th percentile of genuine users. The same for `score` against
+`LIVENESS_THRESHOLD`.
+
+Whenever you move a band, the startup invariant must still hold:
+
+```
+challenge_fill_near_min / challenge_fill_far_max >= challenge_min_scale_growth
+```
+
+Defaults: `0.60 / 0.45 = 1.333 >= 1.30`. If it fails, the service refuses to
+start rather than shipping a flow nobody can pass.

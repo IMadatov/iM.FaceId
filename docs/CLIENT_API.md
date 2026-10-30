@@ -204,6 +204,157 @@ frame, quality failure, mean score below threshold, or frames too similar;
 
 ---
 
+### `POST /v1/faces/liveness/challenge` — Two-step challenge liveness
+
+A MyID-style guided flow. The client asks the user to do two things and sends
+one frame for each: fit the face inside a guide oval, then move closer.
+Stateless — no session, no nonce; the whole decision is made from the two
+images in a single request.
+
+**Body**
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `steps` | array of 2 objects | yes | Exactly two, in order: `fit_oval` then `approach`. |
+| `steps[].challenge` | `"fit_oval"` \| `"approach"` | yes | The step label. |
+| `steps[].image_base64` | string | yes | Base64 (bare or `data:` URL). |
+
+Optional overrides, all `null` by default (meaning "use the server default"):
+`blur_min_variance`, `brightness_min`, `brightness_max`, `min_side_px`,
+`liveness_threshold`, `center_tolerance`, `fill_ratio_far_min`,
+`fill_ratio_far_max`, `fill_ratio_near_min`, `fill_ratio_near_max`,
+`min_scale_growth`, `min_distance`, `same_subject_max_distance`.
+
+> The order of `steps` is validated. `[approach, fit_oval]` and
+> `[fit_oval, fit_oval]` are both rejected with `422` before any image is
+> decoded.
+
+**`200 OK`**
+
+```json
+{
+  "ok": true,
+  "liveness_score": 0.94,
+  "steps": [
+    {
+      "challenge": "fit_oval",
+      "ok": true,
+      "measurements": {
+        "min_side_px": 168.0,
+        "blur_variance": 143.2,
+        "brightness": 121.4,
+        "center_offset": 0.021,
+        "fill_ratio": 0.38,
+        "liveness_score": 0.94
+      }
+    },
+    {
+      "challenge": "approach",
+      "ok": true,
+      "measurements": {
+        "min_side_px": 302.0,
+        "blur_variance": 210.5,
+        "brightness": 118.9,
+        "center_offset": 0.033,
+        "fill_ratio": 0.71,
+        "liveness_score": 0.97
+      }
+    }
+  ],
+  "cross_step": { "scale_growth": 1.80, "inter_frame_distance": 0.14 }
+}
+```
+
+`liveness_score` is the **minimum** of the per-step scores, not the mean: with
+only two frames a mean would let one convincing frame carry a weak one.
+
+**Rejections**
+
+Unlike every other endpoint, `422` and `503` here return an enriched body so
+the client can coach the user instead of just saying "failed":
+
+```json
+{
+  "detail": "face framing failed: face too far (fill_ratio=0.210 < 0.300)",
+  "failed_check": "fit_oval.fill_ratio",
+  "steps": [ { "challenge": "fit_oval", "ok": false, "measurements": { "...": null } } ],
+  "cross_step": { "scale_growth": null, "inter_frame_distance": null }
+}
+```
+
+Steps that were never reached are simply absent from `steps`.
+
+`400` is the exception: an unreadable image yields the service-wide plain body
+`{"detail": "fit_oval: invalid image_base64"}` with **no `failed_check`** —
+nothing was measurable, so there is nothing to coach from.
+
+When the request itself is invalid (step order, duplicate labels, wrong count), `422` returns FastAPI's standard validation-error body where `detail` is a **list** of error objects. In this case, `failed_check`, `steps`, and `cross_step` are absent. **Branch on the type of `detail`:** a string means a challenge rejection (coaching context available), a list means the request was malformed (a client bug).
+
+```json
+{
+  "detail": [
+    {
+      "type": "value_error",
+      "loc": [ "body", "steps" ],
+      "msg": "list must be of length 2",
+      "input": [ {"challenge": "fit_oval", "image_base64": "..."} ]
+    }
+  ]
+}
+```
+
+**`failed_check` values**
+
+| Value | HTTP | Meaning / client copy |
+| --- | --- | --- |
+| `<step>.face_detection` | 422 | No face found. "Yuzingiz ko'rinmayapti." |
+| `<step>.min_side` | 422 | Face too few pixels. "Kameraga yaqinlashing." |
+| `<step>.face_crop` | 422 | Degenerate crop — a server-side anomaly; retake. |
+| `<step>.blur` | 422 | Out of focus. "Telefonni harakatsiz ushlang." |
+| `<step>.brightness_min` | 422 | Too dark. "Yorug'roq joyga o'ting." |
+| `<step>.brightness_max` | 422 | Too bright. "Yorug'lik to'g'ridan tushmasin." |
+| `<step>.centered` | 422 | Off centre. "Yuzingizni o'rtaga joylashtiring." |
+| `<step>.fill_ratio` | 422 | Wrong distance — read `detail` for which way: "face too far" vs "face too close". |
+| `<step>.liveness_ready` | **503** | Liveness model not loaded on the server. Not the user's fault. |
+| `<step>.liveness_score` | 422 | Looks like a photo or a screen. |
+| `cross_step.scale_growth` | 422 | Did not move closer. "Yaqinlashing." |
+| `cross_step.inter_frame_distance` | 422 | The two frames are near-identical — a still image replayed. |
+| `cross_step.same_subject` | 422 | The two frames are different people. |
+
+`<step>` is `fit_oval` or `approach`. The two `fill_ratio` directions share one
+`failed_check`; the `detail` text is what distinguishes them.
+
+**Client guide-oval targets**
+
+The client's on-screen oval must be **tighter** than the server band, so that a
+user who fills the oval lands comfortably inside it. Target the oval height at
+these fractions of the camera preview height:
+
+| Step | Client oval height | Server accepts `fill_ratio` |
+| --- | --- | --- |
+| `fit_oval` | ≈ **0.37** | 0.30 – 0.45 |
+| `approach` | ≈ **0.72** | 0.60 – 0.85 |
+
+`fill_ratio` and `center_offset` are both normalised by frame **height**, so
+these targets hold for any aspect ratio. Keep the face centred within
+`center_offset` ≤ 0.08 (≈ 8% of frame height from the centre).
+
+> **Overrides bypass the band check.** The server validates at startup that
+> `fill_ratio_near_min / fill_ratio_far_max ≥ min_scale_growth`, so the
+> configured bands are always jointly satisfiable. Per-request overrides are
+> **not** validated this way — a contradictory combination produces a flow no
+> user can pass. They are a debugging affordance, not a tuning surface.
+
+**What a `200` does and does not prove**
+
+It proves a live face was in front of *this* camera for *these* two frames. It
+does **not** bind to any identity: there is no `face_id` and no embedding in
+the response, and nothing ties this result to a later `/v1/faces/verify` or
+`/v1/faces/search` call. Do not treat a `200` here as authorisation for a
+subsequent request about a particular person.
+
+---
+
 ### `PUT /v1/faces/{face_id}` — Update
 
 Replace embedding for an existing face. Same body as enroll.
@@ -502,6 +653,11 @@ Clients may override per request; these are typical env defaults:
 | Brightness | `40`–`220` |
 | Min face side | `80` px |
 | Groups min size / ANN top-k | `2` / `20` |
+| `challenge_center_tolerance` | 0.08 | Max face-centre offset, in frame heights |
+| `challenge_fill_far_min` / `_max` | 0.30 / 0.45 | `fit_oval` fill-ratio band |
+| `challenge_fill_near_min` / `_max` | 0.60 / 0.85 | `approach` fill-ratio band |
+| `challenge_min_scale_growth` | 1.30 | Required face growth between the two steps |
+| `challenge_same_subject_max_distance` | 0.60 | Derived: `1 − face_match_threshold`. Not configurable. |
 
 ---
 
