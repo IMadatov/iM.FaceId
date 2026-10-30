@@ -334,7 +334,10 @@ Each challenge request logs one line, numbers only — no image bytes, no
 lengths, no hashes. Every field is a flat `key=value` pair separated by
 spaces, floats rounded to 4 decimals, so the line can be parsed with a single
 split on whitespace followed by a split on `=` — there is no second `=`
-reused as a nested separator:
+reused as a nested separator. A measurement that was not obtainable renders
+literally as `None` (for example `score=None` when the liveness model is
+unavailable), so a consumer that converts these fields to floats must skip
+that token rather than assume every value parses:
 
 ```
 challenge outcome=rejected failed_check=cross_step.scale_growth steps=2 growth=1.0050 distance=1.0401 score=0.9500 fit_oval.ok=true approach.ok=true fit_oval.blur_variance=13954.2449 fit_oval.brightness=129.4594 fit_oval.center_offset=0.0000 fit_oval.fill_ratio=0.5000 fit_oval.liveness_score=0.9500 fit_oval.min_side_px=100.0000 approach.blur_variance=14426.3829 approach.brightness=129.4311 approach.center_offset=0.0000 approach.fill_ratio=0.5000 approach.liveness_score=0.9500 approach.min_side_px=100.5000
@@ -359,6 +362,22 @@ challenge_fill_near_min / challenge_fill_far_max >= challenge_min_scale_growth
 
 Defaults: `0.60 / 0.45 = 1.333 >= 1.30`. If it fails, the service refuses to
 start rather than shipping a flow nobody can pass.
+
+A second startup invariant covers the distance band:
+
+```
+liveness_min_distance <= 1 - face_match_threshold
+```
+
+The left side is `InterFrameDistanceCheck`'s floor — the two frames must
+differ enough to not be the same decoded image. The right side is
+`SameSubjectCheck`'s ceiling, derived from `FACE_MATCH_THRESHOLD`. If the
+floor rises above the ceiling, every challenge request fails one check or the
+other, so the service refuses to start. Note the coupling: **raising
+`FACE_MATCH_THRESHOLD` above 0.95 aborts startup at the default
+`LIVENESS_MIN_DISTANCE=0.05`**, even though that setting otherwise governs
+only `/v1/faces/verify` and `/v1/faces/search`. Lower `LIVENESS_MIN_DISTANCE`
+in step if you need a stricter match threshold.
 
 This invariant holds **only when both frames share the same pixel geometry**.
 The fill bands (`challenge_fill_far_*`, `challenge_fill_near_*`) are
