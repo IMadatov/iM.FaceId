@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,10 +41,48 @@ class Settings(BaseSettings):
     face_brightness_min: float = 40.0
     face_brightness_max: float = 220.0
     face_min_side_px: float = 80.0
+    # --- Challenge-response liveness (POST /v1/faces/liveness/challenge) ---
+    # Fractions of frame *height*. The "far" band is the oval step, the
+    # "near" band is the approach step.
+    challenge_center_tolerance: float = 0.08
+    challenge_fill_far_min: float = 0.30
+    challenge_fill_far_max: float = 0.45
+    challenge_fill_near_min: float = 0.60
+    challenge_fill_near_max: float = 0.85
+    challenge_min_scale_growth: float = 1.30
     max_image_side: int = 640
     max_upload_bytes: int = 5_000_000
     embedding_dim: int = 512
     face_device: str = "auto"
+
+    @property
+    def challenge_same_subject_max_distance(self) -> float:
+        """Ceiling on cosine distance between the two challenge frames.
+
+        Derived, not configured: it must move with face_match_threshold, or
+        the challenge endpoint could accept a pair that /v1/faces/verify
+        would call two different people.
+        """
+        return 1.0 - self.face_match_threshold
+
+    @model_validator(mode="after")
+    def _check_challenge_bands(self) -> "Settings":
+        """Reject bands that no user could satisfy.
+
+        Worst case: the user frames at the top of the far band. If even
+        reaching the bottom of the near band from there does not produce
+        min_scale_growth, the flow is unpassable by construction.
+        """
+        if self.challenge_fill_far_max <= 0.0:
+            raise ValueError("challenge_fill_far_max must be > 0")
+        worst_case = self.challenge_fill_near_min / self.challenge_fill_far_max
+        if worst_case < self.challenge_min_scale_growth:
+            raise ValueError(
+                "inconsistent challenge bands: "
+                f"fill_near_min/fill_far_max = {worst_case:.3f} < "
+                f"min_scale_growth = {self.challenge_min_scale_growth:.3f}"
+            )
+        return self
 
 
 def get_settings() -> Settings:
