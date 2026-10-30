@@ -330,8 +330,11 @@ measurements being present on rejection too.
 
 ## Tuning the challenge thresholds
 
-Each challenge request logs one line, numbers only — no image bytes, no
-lengths, no hashes. Every field is a flat `key=value` pair separated by
+Each challenge request logs one line at **INFO**, numbers only — no image
+bytes, no lengths, no hashes. The default `LOG_LEVEL=INFO` emits it; setting
+`LOG_LEVEL=WARNING` silences it and leaves this whole tuning workflow with
+nothing to collect. If you run uvicorn with `--log-config`, the app leaves
+your configuration alone — route the root logger at INFO there instead. Every field is a flat `key=value` pair separated by
 spaces, floats rounded to 4 decimals, so the line can be parsed with a single
 split on whitespace followed by a split on `=` — there is no second `=`
 reused as a nested separator. A measurement that was not obtainable renders

@@ -55,3 +55,19 @@ def test_distance_floor_above_same_subject_ceiling_is_rejected():
     with pytest.raises(ValidationError) as exc:
         Settings(face_match_threshold=0.96)
     assert "inconsistent challenge distance band" in str(exc.value)
+
+
+def test_log_level_defaults_to_info():
+    # The challenge tuning line in docs/LIVENESS_API.md is logged at INFO;
+    # a WARNING default would silence the documented workflow.
+    assert Settings().log_level == "INFO"
+
+
+def test_unknown_log_level_is_rejected():
+    with pytest.raises(ValidationError) as exc:
+        Settings(log_level="VERBOSE")
+    assert "LOG_LEVEL" in str(exc.value)
+
+
+def test_log_level_is_accepted_case_insensitively():
+    assert Settings(log_level="debug").log_level == "debug"

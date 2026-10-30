@@ -111,6 +111,26 @@ def _register_exception_handlers(app: FastAPI) -> None:
         app.add_exception_handler(exc_type, handler)
 
 
+def _configure_logging(level: str) -> None:
+    """Give the root logger a handler so logger.info() actually appears.
+
+    Nothing else in this codebase configures logging. uvicorn sets up its
+    own uvicorn.* loggers but leaves the root logger at WARNING with no
+    handlers, so every logger.info() here is discarded -- including the
+    per-request challenge line that docs/LIVENESS_API.md's tuning workflow
+    collects. Verified in the container before this existed: root level
+    WARNING, root handlers [].
+
+    Deliberately without force=True. If an operator supplies uvicorn
+    --log-config, root already has handlers and basicConfig becomes a no-op
+    rather than clobbering their configuration.
+    """
+    logging.basicConfig(
+        level=level.upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
 def _wire_database(app: FastAPI, database_url: str) -> None:
     engine = create_db_engine(database_url)
     init_db(engine)
@@ -143,6 +163,11 @@ async def _production_lifespan(app: FastAPI):
     from app.store.qdrant import QdrantFaceStore
 
     settings = get_settings()
+    # Before the first logger call below, so these lines are not discarded.
+    # Lives here and not in create_app: create_app(testing=True) runs in every
+    # test, and `app = create_app()` runs at import, so configuring there would
+    # mutate global logging state during the suite.
+    _configure_logging(settings.log_level)
     try:
         resolved = resolve_face_device(settings.face_device)
     except ValueError as exc:

@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 5_000_000
     embedding_dim: int = 512
     face_device: str = "auto"
+    # Root log level, applied at server startup. INFO is the floor for the
+    # per-request challenge line that docs/LIVENESS_API.md's tuning workflow
+    # collects; WARNING silences it and every other logger.info() in the app.
+    log_level: str = "INFO"
 
     @property
     def challenge_same_subject_max_distance(self) -> float:
@@ -64,6 +68,21 @@ class Settings(BaseSettings):
         would call two different people.
         """
         return 1.0 - self.face_match_threshold
+
+    @model_validator(mode="after")
+    def _check_log_level(self) -> "Settings":
+        """Reject an unrecognised level at startup rather than at first log.
+
+        logging.basicConfig raises on a bad level name, which would surface
+        as an opaque crash inside the lifespan. Naming the valid set here
+        makes a typo in LOG_LEVEL say so.
+        """
+        valid = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+        if self.log_level.upper() not in valid:
+            raise ValueError(
+                f"LOG_LEVEL = {self.log_level!r} is not one of {list(valid)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_challenge_bands(self) -> "Settings":
