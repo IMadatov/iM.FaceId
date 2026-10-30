@@ -12,6 +12,7 @@ from sqlalchemy import update
 
 from app.db.models import GroupRun, GroupRunStatus
 from app.db.session import create_db_engine, init_db, make_session_factory
+from app.domain.errors import FaceFramingError
 from app.errors import (
     DependencyUnavailableError,
     FaceDetectionError,
@@ -73,6 +74,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
         FaceDetectionError: 422,
         ImageQualityError: 422,
         LivenessFailedError: 422,
+        FaceFramingError: 422,
         DependencyUnavailableError: 503,
     }
     for exc_type, status in mapping.items():

@@ -24,3 +24,12 @@ class ImageQualityError(Exception):
 
 class DependencyUnavailableError(Exception):
     """Model or Qdrant unavailable."""
+
+
+class FaceFramingError(Exception):
+    """The face is present and sharp, but not where the challenge wants it.
+
+    Distinct from ImageQualityError because it is the one failure class the
+    user can always fix by moving, so the client shows coaching copy rather
+    than a retake prompt.
+    """

@@ -28,6 +28,31 @@ class Frame:
         return min(max(0.0, x2 - x1), max(0.0, y2 - y1))
 
     @cached_property
+    def fill_ratio(self) -> float:
+        """Bbox height as a fraction of frame height.
+
+        Height, not width or area: the client's guide oval is sized against
+        the preview's vertical extent, so this is the one axis the client
+        target and the server band can agree on across aspect ratios.
+        """
+        _, y1, _, y2 = (float(v) for v in self.detected.bbox[:4])
+        height = float(self.image_bgr.shape[0])
+        if height <= 0.0:
+            raise ValueError("frame has zero height")
+        return max(0.0, y2 - y1) / height
+
+    @cached_property
+    def center_offset(self) -> float:
+        """Distance from bbox centre to frame centre, in frame heights."""
+        x1, y1, x2, y2 = (float(v) for v in self.detected.bbox[:4])
+        h, w = self.image_bgr.shape[:2]
+        if h <= 0:
+            raise ValueError("frame has zero height")
+        dx = (x1 + x2) / 2.0 - w / 2.0
+        dy = (y1 + y2) / 2.0 - h / 2.0
+        return float(np.hypot(dx, dy) / h)
+
+    @cached_property
     def crop(self) -> np.ndarray:
         return self.metrics.crop(self.image_bgr, self.detected.bbox)
 
