@@ -48,3 +48,10 @@ def test_zero_far_max_is_rejected_before_dividing():
     with pytest.raises(ValidationError) as exc:
         Settings(challenge_fill_far_max=0.0)
     assert "challenge_fill_far_max must be > 0" in str(exc.value)
+
+
+def test_distance_floor_above_same_subject_ceiling_is_rejected():
+    # face_match_threshold=0.96 -> ceiling 0.04, below the 0.05 default floor.
+    with pytest.raises(ValidationError) as exc:
+        Settings(face_match_threshold=0.96)
+    assert "inconsistent challenge distance band" in str(exc.value)

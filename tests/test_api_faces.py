@@ -454,7 +454,10 @@ def test_verify_client_match_threshold():
     app = create_app(testing=True)
     app.state.pipeline = FakeFacePipeline()
     app.state.store = MemoryFaceStore()
-    _override_settings(app, face_match_threshold=0.99)
+    # liveness_min_distance=0.0 keeps this unrelated to the challenge
+    # distance-band invariant: face_match_threshold=0.99 alone would push
+    # 1 - face_match_threshold below the default 0.05 floor.
+    _override_settings(app, face_match_threshold=0.99, liveness_min_distance=0.0)
     c = TestClient(app)
     enroll = c.post("/v1/faces", json=_face_json(_img_bytes(120)))
     face_id = enroll.json()["face_id"]

@@ -72,6 +72,12 @@ class Settings(BaseSettings):
         Worst case: the user frames at the top of the far band. If even
         reaching the bottom of the near band from there does not produce
         min_scale_growth, the flow is unpassable by construction.
+
+        This assumes both frames are captured at the same pixel height: the
+        fill bands are normalised by each frame's own height, while
+        scale_growth (FrameSequence.scale_growth) is a ratio of absolute
+        bbox pixels. If the two frames differ in resolution or orientation,
+        passing both fill bands no longer guarantees passing scale_growth.
         """
         if self.challenge_fill_far_max <= 0.0:
             raise ValueError("challenge_fill_far_max must be > 0")
@@ -81,6 +87,16 @@ class Settings(BaseSettings):
                 "inconsistent challenge bands: "
                 f"fill_near_min/fill_far_max = {worst_case:.3f} < "
                 f"min_scale_growth = {self.challenge_min_scale_growth:.3f}"
+            )
+        ceiling = 1.0 - self.face_match_threshold
+        if self.liveness_min_distance > ceiling:
+            raise ValueError(
+                "inconsistent challenge distance band: "
+                f"LIVENESS_MIN_DISTANCE = {self.liveness_min_distance:.3f} > "
+                f"1 - FACE_MATCH_THRESHOLD = {ceiling:.3f} "
+                "(challenge_same_subject_max_distance); every challenge "
+                "request would fail either inter_frame_distance or "
+                "same_subject"
             )
         return self
 

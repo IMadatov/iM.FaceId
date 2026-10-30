@@ -2,7 +2,7 @@ from app.application.errors import ChallengeFailedError
 from app.application.image_loader import Base64ImageLoader
 from app.application.params import ChallengeParams, ChallengeRequest, ChallengeStepRequest
 from app.application.results import ChallengeReport, StepReport
-from app.domain.checks.base import Frame, FrameSequence
+from app.domain.checks.base import Frame, FrameCheck, FrameSequence
 from app.domain.checks.chains import (
     build_approach_chain,
     build_cross_step_chain,
@@ -112,7 +112,7 @@ class VerifyChallengeUseCase:
     def _verify_step(
         self,
         step: ChallengeStepRequest,
-        chain,
+        chain: list[FrameCheck],
         frame: Frame,
         reports: list[StepReport],
     ) -> None:

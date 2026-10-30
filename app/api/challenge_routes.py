@@ -118,6 +118,11 @@ def _cross_step(report: ChallengeReport) -> CrossStepMeasurements:
     )
 
 
+def _fmt(value: float | None) -> str:
+    """Render a measurement at fixed precision, matching the error messages."""
+    return "None" if value is None else f"{value:.4f}"
+
+
 def _log(outcome: str, report: ChallengeReport, failed_check: str | None = None) -> None:
     """One line per request, every measurement, numbers only.
 
@@ -129,28 +134,32 @@ def _log(outcome: str, report: ChallengeReport, failed_check: str | None = None)
     its length, not a hash — goes into a log line. The measurements are
     routed through StepMeasurements before logging, so the schema -- not
     a convention -- decides which fields can be emitted.
+
+    Fields are flat dotted keys (`fit_oval.blur_variance=...`), not the
+    old `step[ok]=k=v,k=v` block: that format reused `=` as both the step
+    separator and the key/value separator, which is parse-hostile for a
+    line whose stated purpose is machine consumption.
     """
     per_step = " ".join(
-        "{}[{}]={}".format(
-            report_.challenge,
-            "ok" if report_.ok else "fail",
-            ",".join(
-                f"{k}={v}"
-                for k, v in sorted(
-                    StepMeasurements(**report_.measurements).model_dump().items()
-                )
-            ),
-        )
+        f"{report_.challenge}.{k}={_fmt(v)}"
         for report_ in report.steps
+        for k, v in sorted(
+            StepMeasurements(**report_.measurements).model_dump().items()
+        )
+    )
+    step_ok = " ".join(
+        f"{report_.challenge}.ok={str(report_.ok).lower()}" for report_ in report.steps
     )
     logger.info(
-        "challenge outcome=%s failed_check=%s steps=%d growth=%s distance=%s score=%s %s",
+        "challenge outcome=%s failed_check=%s steps=%d growth=%s distance=%s "
+        "score=%s %s %s",
         outcome,
         failed_check or "-",
         len(report.steps),
-        report.scale_growth,
-        report.inter_frame_distance,
-        report.liveness_score,
+        _fmt(report.scale_growth),
+        _fmt(report.inter_frame_distance),
+        _fmt(report.liveness_score),
+        step_ok,
         per_step,
     )
 
@@ -159,7 +168,8 @@ async def challenge_failed_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
     """Turn a ChallengeFailedError into the enriched rejection body."""
-    assert isinstance(exc, ChallengeFailedError)
+    if not isinstance(exc, ChallengeFailedError):
+        raise exc
     status = 422
     for cause_type, candidate in _STATUS_BY_CAUSE:
         if isinstance(exc.cause, cause_type):

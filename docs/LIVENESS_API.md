@@ -292,7 +292,7 @@ follows is what it actually buys, and what it does not.
 | Mechanism | What it defeats |
 | --- | --- |
 | `LivenessScoreCheck` (MiniFASNet v2, per frame) | Print and screen texture — moiré, paper grain, specular sheen. **This carries almost the whole anti-spoof decision.** |
-| `ScaleGrowthCheck` (cross-step) | A photo taped in place: a mounted print cannot comply with "move closer". |
+| `ScaleGrowthCheck` (cross-step) | A photo taped in place: a mounted print cannot comply with "move closer" — **when the client sends both frames at the same resolution and orientation.** `scale_growth` is a ratio of absolute pixels, not of the height-normalised fill ratio, so a crafted request can inflate it by changing the second frame's dimensions without any physical movement. It is a compliance signal against a naive client following the documented flow, not an attack-resistant measurement against an adversarial one. |
 | `InterFrameDistanceCheck` (cross-step) | Sending the same frame twice. |
 | `SameSubjectCheck` (cross-step) | Swapping subjects between the two steps. |
 | Framing checks | Not anti-spoof at all — they guarantee the crop MiniFASNet sees is large, centred and in focus. |
@@ -315,16 +315,36 @@ server-issued nonces and session state.
 
 **No identity binding.** See the corresponding note in CLIENT_API.md.
 
+**The rejection body echoes the exact anti-spoof score.** Spec §3 requires
+every measured value to be returned on both success and rejection, so a
+`422 fit_oval.liveness_score` response carries the precise MiniFASNet score
+for the frame that failed, not just a pass/fail bit. This is an accepted
+cost of that diagnosability goal, not an oversight: a caller with direct API
+access can use the exact score as a hill-climbing oracle — adjust print,
+lighting, or angle, read the score, repeat — against the one mechanism that
+carries almost the whole anti-spoof decision. The response behaviour is
+intentionally unchanged; the mobile client's coaching UI depends on these
+measurements being present on rejection too.
+
 ---
 
 ## Tuning the challenge thresholds
 
 Each challenge request logs one line, numbers only — no image bytes, no
-lengths, no hashes:
+lengths, no hashes. Every field is a flat `key=value` pair separated by
+spaces, floats rounded to 4 decimals, so the line can be parsed with a single
+split on whitespace followed by a split on `=` — there is no second `=`
+reused as a nested separator:
 
 ```
-challenge outcome=rejected failed_check=cross_step.scale_growth steps=2 growth=1.12 distance=0.19 score=0.91
+challenge outcome=rejected failed_check=cross_step.scale_growth steps=2 growth=1.0050 distance=1.0401 score=0.9500 fit_oval.ok=true approach.ok=true fit_oval.blur_variance=13954.2449 fit_oval.brightness=129.4594 fit_oval.center_offset=0.0000 fit_oval.fill_ratio=0.5000 fit_oval.liveness_score=0.9500 fit_oval.min_side_px=100.0000 approach.blur_variance=14426.3829 approach.brightness=129.4311 approach.center_offset=0.0000 approach.fill_ratio=0.5000 approach.liveness_score=0.9500 approach.min_side_px=100.5000
 ```
+
+The leading fields (`outcome`, `failed_check`, `steps`) and the cross-step
+fields (`growth`, `distance`, `score`) come first, followed by each step's
+`ok` flag and then every per-step measurement as `<step>.<field>=<value>`
+(`fit_oval.*`, `approach.*`). A step the request never reached is simply
+absent from the line.
 
 To tune against real traffic: collect these lines, histogram `growth` for
 `outcome=ok` versus `outcome=rejected`, and move `CHALLENGE_MIN_SCALE_GROWTH`
@@ -339,3 +359,14 @@ challenge_fill_near_min / challenge_fill_far_max >= challenge_min_scale_growth
 
 Defaults: `0.60 / 0.45 = 1.333 >= 1.30`. If it fails, the service refuses to
 start rather than shipping a flow nobody can pass.
+
+This invariant holds **only when both frames share the same pixel geometry**.
+The fill bands (`challenge_fill_far_*`, `challenge_fill_near_*`) are
+normalised by each frame's own height, but `scale_growth` is the ratio of the
+two frames' face bounding boxes in **absolute pixels**. If the client sends
+the two frames at different resolutions or orientations, a capture that
+passes both fill bands can still fail (or pass) `scale_growth` independent of
+how far the user actually moved — the startup check guarantees the bands and
+the growth floor are *jointly satisfiable in principle*, not that every
+band-passing capture reaches the growth floor in practice. See
+`docs/CLIENT_API.md`'s same-geometry requirement.

@@ -229,6 +229,15 @@ Optional overrides, all `null` by default (meaning "use the server default"):
 > `[fit_oval, fit_oval]` are both rejected with `422` before any image is
 > decoded.
 
+> **Both frames must be sent at the same pixel dimensions and the same
+> orientation.** `cross_step.scale_growth` compares the two frames' face
+> bounding boxes in absolute pixels, not as a fraction of frame size — so if
+> the second frame is a different resolution or orientation than the first,
+> the server reads that as the face shrinking or growing independent of how
+> far the user actually moved, and a compliant user can be rejected with
+> `cross_step.scale_growth` with no way to fix it on their end. Capture both
+> steps with the same camera resolution and the same device orientation.
+
 **`200 OK`**
 
 ```json
@@ -290,18 +299,29 @@ nothing was measurable, so there is nothing to coach from.
 
 When the request itself is invalid (step order, duplicate labels, wrong count), `422` returns FastAPI's standard validation-error body where `detail` is a **list** of error objects. In this case, `failed_check`, `steps`, and `cross_step` are absent. **Branch on the type of `detail`:** a string means a challenge rejection (coaching context available), a list means the request was malformed (a client bug).
 
+A reversed step order (`[approach, fit_oval]`) produces:
+
 ```json
 {
   "detail": [
     {
       "type": "value_error",
-      "loc": [ "body", "steps" ],
-      "msg": "list must be of length 2",
-      "input": [ {"challenge": "fit_oval", "image_base64": "..."} ]
+      "loc": [ "body" ],
+      "msg": "Value error, steps must be exactly ['fit_oval', 'approach'] in that order"
     }
   ]
 }
 ```
+
+A wrong step count produces `loc: ["body", "steps"]` with `msg` either
+`"List should have at least 2 items after validation, not 1"` or `"...at
+most 2 items..., not 3"`.
+
+Note what is **not** in these bodies: pydantic normally attaches the whole
+validated request (`input`) and extra context (`ctx`) to each error. Both
+images are biometric PII and this service has no authentication layer, so
+the service strips `input` and `ctx` from every validation error, service-wide
+— only `type`, `loc`, and `msg` are returned.
 
 **`failed_check` values**
 
@@ -643,21 +663,21 @@ function listGroups(opts = {}):
 
 Clients may override per request; these are typical env defaults:
 
-| Setting | Default |
-|---------|---------|
-| Match threshold | `0.40` |
-| Search min score / limit | `0.40` / `5` (max `20`) |
-| List limit | `100` (max `1000`) |
-| Liveness threshold | `0.50` |
-| Blur min variance | `50` |
-| Brightness | `40`–`220` |
-| Min face side | `80` px |
-| Groups min size / ANN top-k | `2` / `20` |
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| Match threshold | `0.40` | 1:1 verify cosine-score cutoff |
+| Search min score / limit | `0.40` / `5` (max `20`) | 1:N search floor and result cap |
+| List limit | `100` (max `1000`) | Max face IDs per `/v1/faces/list` page |
+| Liveness threshold | `0.50` | Minimum mean anti-spoof score |
+| Blur min variance | `50` | Minimum Laplacian variance of the face crop |
+| Brightness | `40`–`220` | Allowed mean brightness range of the face crop |
+| Min face side | `80` px | Minimum face bounding-box side |
+| Groups min size / ANN top-k | `2` / `20` | Minimum faces per group / ANN neighbours searched |
 | `challenge_center_tolerance` | 0.08 | Max face-centre offset, in frame heights |
 | `challenge_fill_far_min` / `_max` | 0.30 / 0.45 | `fit_oval` fill-ratio band |
 | `challenge_fill_near_min` / `_max` | 0.60 / 0.85 | `approach` fill-ratio band |
 | `challenge_min_scale_growth` | 1.30 | Required face growth between the two steps |
-| `challenge_same_subject_max_distance` | 0.60 | Derived: `1 − face_match_threshold`. Not configurable. |
+| `challenge_same_subject_max_distance` | 0.60 | Derived: `1 − face_match_threshold`. **Not configurable.** |
 
 ---
 

@@ -1786,7 +1786,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Two different bodies share this status. A challenge rejection returns the documented model, where `detail` is a string and `failed_check` names the check that failed. A request-validation failure (wrong step order, duplicate labels, wrong number of steps) never reaches the checks and returns FastAPI's standard shape instead, where `detail` is a list of errors and `failed_check` is absent. Branch on the type of `detail`."
           },
           "503": {
             "content": {

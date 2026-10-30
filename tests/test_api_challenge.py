@@ -35,6 +35,18 @@ def _black_b64(size: int = 200) -> str:
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
+def _flat_gray_b64(size: int = 200) -> str:
+    """Detectable (mean >= 1.0) but edge-free, so BlurCheck fires.
+
+    A uniform mid-gray fill has Laplacian variance 0.0 -- well under any
+    blur floor -- while still clearing FakeFacePipeline's near-black
+    face_detection cutoff.
+    """
+    ok, buf = cv2.imencode(".png", np.full((size, size, 3), 128, dtype=np.uint8))
+    assert ok
+    return base64.b64encode(buf.tobytes()).decode("ascii")
+
+
 def _body(*, far=None, near=None, **over) -> dict:
     body = {
         "steps": [
@@ -190,6 +202,21 @@ def test_spoof_score_is_reported_on_the_first_step():
     assert response.json()["failed_check"] == "fit_oval.liveness_score"
 
 
+def test_blur_check_rejects_with_422_and_fit_oval_blur():
+    """F14: ImageQualityError -> 422 was unexercised in the challenge flow.
+
+    A flat (edge-free) but detectable frame fails BlurCheck before any
+    framing check runs, so this pins both the status code and the
+    failed_check value for that row of the status map.
+    """
+    with _client() as client:
+        response = client.post(URL, json=_body(far=_flat_gray_b64(200)))
+    assert response.status_code == 422
+    data = response.json()
+    assert data["failed_check"] == "fit_oval.blur"
+    assert data["steps"][0]["ok"] is False
+
+
 # --- Review Focus #4 -------------------------------------------------------
 def test_unavailable_liveness_model_returns_503_not_500():
     from app.pipeline.fake_liveness import UnavailableLivenessChecker
@@ -311,3 +338,10 @@ def test_no_image_data_is_logged(caplog):
     logged = "\n".join(record.getMessage() for record in caplog.records)
     assert far[:32] not in logged, "base64 must never reach the logs"
     assert "image_base64" not in logged
+    # F8: flat dotted keys, e.g. "fit_oval.blur_variance=143.2000" -- pin the
+    # new format so a future regression to a raw-dict dump is caught here,
+    # not just by the absence assertions above.
+    assert "challenge outcome=ok" in logged
+    assert "fit_oval.fill_ratio=" in logged
+    assert "approach.min_side_px=" in logged
+    assert "fit_oval[ok]=" not in logged, "old step[ok]=k=v,k=v format must be gone"
