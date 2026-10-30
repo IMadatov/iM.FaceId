@@ -73,7 +73,9 @@ def test_happy_path_returns_measurements_for_both_steps():
 def test_response_does_not_leak_an_identity():
     """Spec section 11: this endpoint binds to no face_id and no embedding."""
     with _client() as client:
-        data = client.post(URL, json=_body()).json()
+        response = client.post(URL, json=_body())
+    assert response.status_code == 200
+    data = response.json()
     assert "face_id" not in data
     assert "embedding" not in data
 
@@ -85,6 +87,27 @@ def test_reversed_steps_are_rejected_with_422():
     with _client() as client:
         response = client.post(URL, json=body)
     assert response.status_code == 422
+
+
+def test_request_validation_422_uses_the_standard_detail_list_shape():
+    """A 422 from pydantic carries a different body than a challenge rejection.
+
+    The declared 422 model is ChallengeRejectedResponse, which replaces
+    FastAPI's auto-generated HTTPValidationError for this operation. Both
+    shapes really do come back with this status, so the route's 422
+    description tells clients to branch on the type of `detail` -- this test
+    is what keeps that promise true.
+    """
+    body = _body()
+    body["steps"] = [body["steps"][1], body["steps"][0]]
+    with _client() as client:
+        response = client.post(URL, json=body)
+    assert response.status_code == 422
+    data = response.json()
+    assert isinstance(data["detail"], list)
+    assert "failed_check" not in data
+    assert "steps" not in data
+    assert "cross_step" not in data
 
 
 # --- Review Focus #2 -------------------------------------------------------
@@ -226,6 +249,32 @@ def test_every_failable_check_has_a_documented_failed_check_value():
         "cross_step.same_subject",
     }
     assert produced == documented
+
+
+def test_far_near_band_swap_in_challenge_params_is_caught():
+    """Guard against a far/near parameter swap in `_challenge_params`.
+
+    FakeFacePipeline's fill_ratio is 0.5 for both frames regardless of
+    size, so every happy-path test above uses WIDE, whose far and near
+    bands are identical (0.4-0.6) -- a far/near swap would not fail a
+    single one of them. Here the bands are asymmetric and chosen so that
+    0.5 sits inside the far band but outside the near band: a correct
+    mapping passes fit_oval and fails approach, while a swapped mapping
+    (far params applied to approach, near params applied to fit_oval)
+    fails fit_oval instead. The two mappings land on different
+    failed_check values, which is what this test pins down.
+    """
+    body = _body(
+        fill_ratio_far_min=0.4,
+        fill_ratio_far_max=0.6,
+        fill_ratio_near_min=0.7,
+        fill_ratio_near_max=0.9,
+    )
+    with _client() as client:
+        response = client.post(URL, json=body)
+    assert response.status_code == 422
+    data = response.json()
+    assert data["failed_check"] == "approach.fill_ratio"
 
 
 def test_no_image_data_is_logged(caplog):

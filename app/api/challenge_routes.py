@@ -126,13 +126,20 @@ def _log(outcome: str, report: ChallengeReport, failed_check: str | None = None)
 
     The frames are biometric PII and this service has no authentication
     layer, so nothing derived from the image bytes — not the base64, not
-    its length, not a hash — goes into a log line.
+    its length, not a hash — goes into a log line. The measurements are
+    routed through StepMeasurements before logging, so the schema -- not
+    a convention -- decides which fields can be emitted.
     """
     per_step = " ".join(
         "{}[{}]={}".format(
             report_.challenge,
             "ok" if report_.ok else "fail",
-            ",".join(f"{k}={v}" for k, v in sorted(report_.measurements.items())),
+            ",".join(
+                f"{k}={v}"
+                for k, v in sorted(
+                    StepMeasurements(**report_.measurements).model_dump().items()
+                )
+            ),
         )
         for report_ in report.steps
     )
@@ -165,14 +172,26 @@ async def challenge_failed_handler(
         steps=_steps(exc.report.steps),
         cross_step=_cross_step(exc.report),
     )
-    return JSONResponse(status_code=status, content=body.model_dump())
+    return JSONResponse(status_code=status, content=body.model_dump(mode="json"))
 
 
 @router.post(
     "/v1/faces/liveness/challenge",
     response_model=ChallengeLivenessResponse,
     responses={
-        422: {"model": ChallengeRejectedResponse},
+        422: {
+            "model": ChallengeRejectedResponse,
+            "description": (
+                "Two different bodies share this status. A challenge "
+                "rejection returns the documented model, where `detail` is a "
+                "string and `failed_check` names the check that failed. A "
+                "request-validation failure (wrong step order, duplicate "
+                "labels, wrong number of steps) never reaches the checks and "
+                "returns FastAPI's standard shape instead, where `detail` is "
+                "a list of errors and `failed_check` is absent. Branch on the "
+                "type of `detail`."
+            ),
+        },
         503: {"model": ChallengeRejectedResponse},
     },
     summary="Two-step challenge-response liveness check",
@@ -201,10 +220,10 @@ def challenge_liveness(
             params=params,
         )
     )
-    _log("ok", report)
     score = report.liveness_score
     if score is None:  # pragma: no cover - the chain requires a score to pass
         raise DependencyUnavailableError("liveness score unavailable")
+    _log("ok", report)
     return ChallengeLivenessResponse(
         liveness_score=score,
         steps=_steps(report.steps),
