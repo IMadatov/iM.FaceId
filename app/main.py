@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.challenge_routes import challenge_failed_handler
+from app.api.challenge_routes import router as challenge_router
 from app.api.routes import router
 from sqlalchemy import update
 
+from app.application.errors import ChallengeFailedError
 from app.db.models import GroupRun, GroupRunStatus
 from app.db.session import create_db_engine, init_db, make_session_factory
 from app.domain.errors import FaceFramingError
@@ -193,7 +196,9 @@ def create_app(*, testing: bool = False) -> FastAPI:
         app.state.liveness = FakeLivenessChecker()
         _wire_database(app, "sqlite+pysqlite:///:memory:")
     _register_exception_handlers(app)
+    app.add_exception_handler(ChallengeFailedError, challenge_failed_handler)
     app.include_router(router)
+    app.include_router(challenge_router)
     return app
 
 app = create_app()

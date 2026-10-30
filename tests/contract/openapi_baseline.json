@@ -1,6 +1,258 @@
 {
   "components": {
     "schemas": {
+      "ChallengeLivenessRequest": {
+        "additionalProperties": false,
+        "description": "Two labelled frames plus optional per-request threshold overrides.\n\nStateless: there is no session id and no server-issued nonce. Every\noverride is None by default, meaning \"use the configured value\".",
+        "properties": {
+          "blur_min_variance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blur Min Variance"
+          },
+          "brightness_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness Max"
+          },
+          "brightness_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness Min"
+          },
+          "center_tolerance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center Tolerance"
+          },
+          "fill_ratio_far_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ratio Far Max"
+          },
+          "fill_ratio_far_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ratio Far Min"
+          },
+          "fill_ratio_near_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ratio Near Max"
+          },
+          "fill_ratio_near_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ratio Near Min"
+          },
+          "liveness_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveness Threshold"
+          },
+          "min_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Distance"
+          },
+          "min_scale_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Scale Growth"
+          },
+          "min_side_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Side Px"
+          },
+          "same_subject_max_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same Subject Max Distance"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ChallengeStep"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "ChallengeLivenessRequest",
+        "type": "object"
+      },
+      "ChallengeLivenessResponse": {
+        "description": "A pass.\n\nNote what this does NOT say: there is no face_id and no embedding. It\nasserts that a live face was in front of this camera for these two\nframes, and binds to nothing else.",
+        "properties": {
+          "cross_step": {
+            "$ref": "#/components/schemas/CrossStepMeasurements"
+          },
+          "liveness_score": {
+            "title": "Liveness Score",
+            "type": "number"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepResult"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "liveness_score",
+          "steps",
+          "cross_step"
+        ],
+        "title": "ChallengeLivenessResponse",
+        "type": "object"
+      },
+      "ChallengeName": {
+        "description": "The two steps, in the order the client must perform them.",
+        "enum": [
+          "fit_oval",
+          "approach"
+        ],
+        "title": "ChallengeName",
+        "type": "string"
+      },
+      "ChallengeRejectedResponse": {
+        "description": "A rejection, deliberately richer than the service-wide {\"detail\"}.\n\nThe client needs failed_check to pick coaching copy and the\nmeasurements to show progress, so this endpoint's 422/503 body carries\nboth. Steps never reached are simply absent from `steps`.",
+        "properties": {
+          "cross_step": {
+            "$ref": "#/components/schemas/CrossStepMeasurements"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "failed_check": {
+            "title": "Failed Check",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepResult"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "failed_check",
+          "steps",
+          "cross_step"
+        ],
+        "title": "ChallengeRejectedResponse",
+        "type": "object"
+      },
+      "ChallengeStep": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "$ref": "#/components/schemas/ChallengeName"
+          },
+          "image_base64": {
+            "title": "Image Base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "image_base64"
+        ],
+        "title": "ChallengeStep",
+        "type": "object"
+      },
       "CheckResponse": {
         "properties": {
           "liveness_score": {
@@ -52,6 +304,34 @@
           "count"
         ],
         "title": "CountResponse",
+        "type": "object"
+      },
+      "CrossStepMeasurements": {
+        "properties": {
+          "inter_frame_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inter Frame Distance"
+          },
+          "scale_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale Growth"
+          }
+        },
+        "title": "CrossStepMeasurements",
         "type": "object"
       },
       "DeleteResponse": {
@@ -926,6 +1206,100 @@
         "title": "StatsResponse",
         "type": "object"
       },
+      "StepMeasurements": {
+        "description": "What was measured on one frame. None means \"not obtainable\".",
+        "properties": {
+          "blur_variance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blur Variance"
+          },
+          "brightness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness"
+          },
+          "center_offset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center Offset"
+          },
+          "fill_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Ratio"
+          },
+          "liveness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveness Score"
+          },
+          "min_side_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Side Px"
+          }
+        },
+        "title": "StepMeasurements",
+        "type": "object"
+      },
+      "StepResult": {
+        "properties": {
+          "challenge": {
+            "$ref": "#/components/schemas/ChallengeName"
+          },
+          "measurements": {
+            "$ref": "#/components/schemas/StepMeasurements"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "challenge",
+          "ok",
+          "measurements"
+        ],
+        "title": "StepResult",
+        "type": "object"
+      },
       "UpdateResponse": {
         "properties": {
           "face_id": {
@@ -1378,6 +1752,54 @@
           }
         },
         "summary": "Check Liveness"
+      }
+    },
+    "/v1/faces/liveness/challenge": {
+      "post": {
+        "operationId": "challenge_liveness_v1_faces_liveness_challenge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeLivenessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeLivenessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeRejectedResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeRejectedResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Two-step challenge-response liveness check"
       }
     },
     "/v1/faces/search": {
