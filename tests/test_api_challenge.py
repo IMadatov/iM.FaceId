@@ -89,6 +89,32 @@ def test_reversed_steps_are_rejected_with_422():
     assert response.status_code == 422
 
 
+def test_validation_error_body_does_not_echo_the_request_images():
+    """F7: pydantic normally attaches the whole validated input to each
+    error. Both frames here are biometric PII and this service has no
+    authentication layer, so a reversed-step-order (or any other)
+    validation failure must not echo either image's base64 back to the
+    caller, while still letting the client branch on `loc`/`msg`/`type`.
+    """
+    far = _textured_b64(200)
+    near = _textured_b64(400)
+    body = _body(far=far, near=near)
+    body["steps"] = [body["steps"][1], body["steps"][0]]
+    with _client() as client:
+        response = client.post(URL, json=body)
+    assert response.status_code == 422
+    assert far not in response.text
+    assert near not in response.text
+    data = response.json()
+    assert isinstance(data["detail"], list)
+    error = data["detail"][0]
+    assert error["loc"] == ["body"]
+    assert "steps must be exactly" in error["msg"]
+    assert error["type"] == "value_error"
+    assert "input" not in error
+    assert "ctx" not in error
+
+
 def test_request_validation_422_uses_the_standard_detail_list_shape():
     """A 422 from pydantic carries a different body than a challenge rejection.
 

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.challenge_routes import challenge_failed_handler
@@ -68,6 +69,29 @@ def build_insightface_with_fallback(
             ctx_id=cpu.ctx_id,
         )
         return pipe, cpu
+
+
+async def _validation_exception_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return pydantic's error list with `input` and `ctx` stripped.
+
+    Pydantic attaches the entire validated input to each error (and any
+    extra context) so the default FastAPI handler echoes request bodies
+    back verbatim. Every image request field is biometric PII, this
+    service has no authentication layer, and error bodies get captured by
+    gateways and APM exactly like logs — so no image data may appear here.
+    `loc`, `msg`, and `type` are preserved; that is the documented client
+    contract (clients branch on the type of `detail`), and nothing depends
+    on `input` or `ctx`.
+    """
+    if not isinstance(exc, RequestValidationError):
+        raise exc
+    errors = [
+        {k: v for k, v in error.items() if k not in ("input", "ctx")}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 def _register_exception_handlers(app: FastAPI) -> None:
@@ -196,6 +220,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
         app.state.liveness = FakeLivenessChecker()
         _wire_database(app, "sqlite+pysqlite:///:memory:")
     _register_exception_handlers(app)
+    app.add_exception_handler(RequestValidationError, _validation_exception_handler)
     app.add_exception_handler(ChallengeFailedError, challenge_failed_handler)
     app.include_router(router)
     app.include_router(challenge_router)
