@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 
 import { FaceIdApiService } from '../../api/face-id-api.service';
 import { normaliseError, NormalisedError } from '../../api/api-error';
-import { coachingFor } from '../../api/coaching';
+import { coachingFor, type CoachingEntry } from '../../api/coaching';
 import { JsonResultComponent } from '../../shared/json-result.component';
 import {
   createEmptyOverrides,
@@ -118,12 +118,19 @@ interface StepStateRow {
         @if (steps().length > 0) {
           <ul>
             @for (step of steps(); track step.challenge) {
-              <li>
-                {{ step.challenge }}
-                <button type="button" (click)="removeStep(step.challenge)">Remove</button>
-              </li>
+              <li>{{ step.challenge }}</li>
             }
           </ul>
+          <!-- Clears every captured step at once and deliberately leaves the
+               camera running: this is the retry path a rejected user takes,
+               and restarting the camera here could hand back a different
+               resolution, shifting the absolute bbox pixels cross_step
+               .scale_growth compares (Review Focus 3). There is no partial
+               per-step removal: removing one step of a full pair would leave
+               stepIndex() pointing at the wrong challenge and append a
+               duplicate label, which the server rejects as a malformed
+               request. -->
+          <button type="button" (click)="resetSteps()">Start over (keep camera on)</button>
         }
       </div>
 
@@ -179,13 +186,17 @@ interface StepStateRow {
         </button>
 
         @if (serverFault()) {
+          <!-- Copy sourced from coachingFor, not hand-rolled: coaching.ts's
+               liveness_ready row already owns this wording (quoted from
+               docs/CLIENT_API.md) and carries serverFault: true. Duplicating
+               it here would let the panel drift from the doc. What this
+               branch shows is unchanged — on a 503 the model never loaded,
+               so there are no measurements to display. -->
           <div class="challenge__server-fault">
-            <p class="challenge__heading">Liveness check unavailable (HTTP 503)</p>
-            <p>
-              The liveness model is not loaded on the server. This is not something you can fix
-              by retrying — an operator needs to run
-              <code>scripts/download_liveness_model.py</code> on the server.
+            <p class="challenge__heading">
+              {{ serverFaultEntry()!.title }} (HTTP {{ error()?.status }})
             </p>
+            <p>{{ serverFaultEntry()!.advice }}</p>
           </div>
         } @else {
           @if (coachingTitle()) {
@@ -227,7 +238,14 @@ interface StepStateRow {
           }
 
           @if (result()) {
-            <p>liveness_score: {{ result()!.liveness_score }}</p>
+            <!-- Rendered straight from the server's field. The server's
+                 aggregation (currently the minimum of the per-step scores)
+                 is its business; recomputing it here would silently
+                 disagree the moment that changes. -->
+            <p>
+              liveness_score:
+              <span class="challenge__liveness-score">{{ result()!.liveness_score }}</span>
+            </p>
             <p>
               cross_step.scale_growth: {{ fmt(result()!.cross_step.scale_growth) }},
               cross_step.inter_frame_distance:
@@ -323,13 +341,32 @@ export class ChallengeComponent implements OnDestroy {
     this.steps.update((steps) => [...steps, { challenge, image_base64: image }]);
   }
 
-  removeStep(challenge: ChallengeName): void {
-    this.steps.update((steps) => steps.filter((s) => s.challenge !== challenge));
+  /**
+   * Clear every captured step at once, leaving the live camera session
+   * untouched — the retry path after a rejection.
+   *
+   * Deliberately all-or-nothing. There is no per-step removal: because
+   * `stepIndex()` is derived from `steps().length`, dropping one step of a
+   * full pair would leave the next capture labelled with the challenge
+   * that was just removed only when it happened to be the last one, and
+   * otherwise append a duplicate label — the server's step-order
+   * validator rejects both as a malformed request, which surfaces to the
+   * user as an unexplainable client-bug 422.
+   *
+   * It must not stop the camera. `CameraService` computes capture
+   * dimensions once per `start()`, so a stop/start here could hand back a
+   * different resolution and shift the absolute bbox pixels that
+   * `cross_step.scale_growth` compares — reintroducing the exact defect
+   * this panel owns (Review Focus 3) on the retry path. Leaving the flow
+   * entirely is `abandon()`'s job, not this method's.
+   */
+  resetSteps(): void {
+    this.steps.set([]);
   }
 
   /** Stop the camera and reset the wizard — the explicit "Stop camera"
    * button path, in addition to ngOnDestroy covering the abandon-by-
-   * navigation path. */
+   * navigation path. Unlike `resetSteps()`, this ends the session. */
   abandon(): void {
     this.camera.stop();
     this.stream.set(null);
@@ -377,6 +414,26 @@ export class ChallengeComponent implements OnDestroy {
       return null;
     }
     return coachingFor(err.failedCheck).advice;
+  }
+
+  /**
+   * The coaching entry backing the server-fault banner, so that copy comes
+   * from `coaching.ts` (which quotes docs/CLIENT_API.md) rather than being
+   * hand-rolled here and left free to drift.
+   *
+   * A 503 from this endpoint always carries `failed_check` ending in
+   * `liveness_ready`; the `'liveness_ready'` fallback covers the
+   * defensive case of a 503 whose body is not the enriched shape, so the
+   * banner never renders empty.
+   */
+  serverFaultEntry(): CoachingEntry | null {
+    if (!this.serverFault()) {
+      return null;
+    }
+    const err = this.error();
+    const failedCheck =
+      err && err.kind === 'challenge' && err.failedCheck ? err.failedCheck : 'liveness_ready';
+    return coachingFor(failedCheck);
   }
 
   submit(): void {
@@ -428,12 +485,20 @@ export class ChallengeComponent implements OnDestroy {
         // Cleared on the error path too: a failed request must not leave
         // the panel permanently unable to submit again.
         this.submitting.set(false);
+        const normalised = normaliseError(err);
         // A 503 here carries the same enriched challenge body as a 422
         // (failed_check present) but means "server not ready" rather than
         // "user failed" — a configuration problem with no user-side
-        // recourse.
-        this.serverFault.set(err.status === 503);
-        this.error.set(normaliseError(err));
+        // recourse. The authority on "whose fault is this" is the coaching
+        // table's `serverFault` flag, not the HTTP status; the status is
+        // kept as a fallback for a 503 whose body is not the enriched
+        // shape and therefore names no check to look up.
+        const flaggedServerFault =
+          normalised.kind === 'challenge' &&
+          !!normalised.failedCheck &&
+          coachingFor(normalised.failedCheck).serverFault;
+        this.serverFault.set(flaggedServerFault || err.status === 503);
+        this.error.set(normalised);
       },
     });
   }

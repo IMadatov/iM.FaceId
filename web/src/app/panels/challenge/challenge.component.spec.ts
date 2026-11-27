@@ -183,14 +183,13 @@ describe('ChallengeComponent', () => {
     component.submit();
 
     const req = httpMock.expectOne('/v1/faces/liveness/challenge');
+    // `min_side` is a row that genuinely carries Uzbek copy in
+    // docs/CLIENT_API.md, unlike `fill_ratio` whose advice is English.
     req.flush(
       {
-        detail: "face too close (fill_ratio=0.9 > 0.85)",
-        failed_check: 'approach.fill_ratio',
-        steps: [
-          { challenge: 'fit_oval', ok: true, measurements: {} },
-          { challenge: 'approach', ok: false, measurements: {} },
-        ],
+        detail: 'face too small (min_side=40 < 80)',
+        failed_check: 'fit_oval.min_side',
+        steps: [{ challenge: 'fit_oval', ok: false, measurements: {} }],
         cross_step: { scale_growth: null, inter_frame_distance: null },
       },
       { status: 422, statusText: 'Unprocessable Entity' },
@@ -198,11 +197,19 @@ describe('ChallengeComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    // fill_ratio's Uzbek advice is quoted verbatim from docs/CLIENT_API.md;
-    // this proves the real client-facing copy renders, not a reworded or
-    // translated substitute, and not the raw key.
-    expect(text).toContain("Wrong distance");
+    const root = fixture.nativeElement as HTMLElement;
+    const titleEl = root.querySelector('.challenge__coaching .challenge__heading');
+    const adviceEl = root.querySelector('.challenge__coaching p:not(.challenge__heading)');
+
+    // Scoped to the advice element specifically, so a title that merely
+    // shares a prefix with the advice cannot satisfy this. The Uzbek
+    // string is asserted exactly, character for character, as quoted
+    // verbatim from docs/CLIENT_API.md — a translation, rewording, or
+    // "fix" of this copy fails here.
+    expect(adviceEl?.textContent?.trim()).toBe('Kameraga yaqinlashing.');
+    // And the English title is distinct from the Uzbek advice, proving
+    // both halves of the coaching entry reach the view in the right slots.
+    expect(titleEl?.textContent?.trim()).toBe('Face too small');
   });
 
   it('renders a 400 with no failed_check as a plain message, not coaching', async () => {
@@ -324,18 +331,13 @@ describe('ChallengeComponent', () => {
     component.submit();
 
     const req = httpMock.expectOne('/v1/faces/liveness/challenge');
-    // Fixture constructed so the response's liveness_score equals the min
-    // of the per-step scores (0.62), and the assertion checks the
-    // rendered value equals the response field directly — not a
-    // client-side recomputation. If the component ever computed
-    // Math.min(...) itself instead of rendering response.liveness_score,
-    // corrupting the response field below (to a value that is NOT the
-    // min) would not be caught by this test as currently written, so we
-    // use a response value distinguishable from any naive recomputation
-    // mistake by checking the exact rendered figure.
+    // The response's liveness_score (0.41) is deliberately NOT the minimum
+    // of the per-step scores (min(0.91, 0.62) = 0.62). That makes this test
+    // discriminate: a render-the-field implementation shows 0.41 and
+    // passes, while any client-side Math.min would show 0.62 and fail.
     req.flush({
       ok: true,
-      liveness_score: 0.62,
+      liveness_score: 0.41,
       steps: [
         { challenge: 'fit_oval', ok: true, measurements: { liveness_score: 0.91 } },
         { challenge: 'approach', ok: true, measurements: { liveness_score: 0.62 } },
@@ -345,9 +347,15 @@ describe('ChallengeComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(component.result()?.liveness_score).toBe(0.62);
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('0.62');
+    // Scoped to the element that renders the aggregate score, so the
+    // per-step measurements table (which also contains 0.62 and 0.91)
+    // cannot satisfy the assertion, and deleting the aggregate line
+    // entirely fails rather than silently passing.
+    const scoreEl = (fixture.nativeElement as HTMLElement).querySelector(
+      '.challenge__liveness-score',
+    );
+    expect(scoreEl).not.toBeNull();
+    expect(scoreEl?.textContent?.trim()).toBe('0.41');
   });
 
   it('fires only one request when submit is invoked twice before the first resolves', async () => {
@@ -433,6 +441,106 @@ describe('ChallengeComponent', () => {
       cross_step: { scale_growth: 1.4, inter_frame_distance: 0.1 },
     });
     await fixture.whenStable();
+  });
+
+  it('resets all steps at once and re-captures fit_oval then approach on one camera session', async () => {
+    const fixture = TestBed.createComponent(ChallengeComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    const startSpy = vi
+      .spyOn(component.camera, 'start')
+      .mockResolvedValue(makeStream());
+    const stopSpy = vi.spyOn(component.camera, 'stop');
+    vi.spyOn(component.camera, 'captureFrame')
+      .mockReturnValueOnce('data:image/jpeg;base64,first1')
+      .mockReturnValueOnce('data:image/jpeg;base64,first2')
+      .mockReturnValueOnce('data:image/jpeg;base64,retry1')
+      .mockReturnValueOnce('data:image/jpeg;base64,retry2');
+
+    await component.startCamera();
+    component.captureStep();
+    component.captureStep();
+    expect(component.steps().length).toBe(2);
+
+    // The retry affordance clears every step at once — never a partial
+    // removal, which would leave the next capture mislabelled and send a
+    // duplicate step label the server rejects as malformed.
+    component.resetSteps();
+    expect(component.steps().length).toBe(0);
+
+    component.captureStep();
+    component.captureStep();
+    component.submit();
+
+    const req = httpMock.expectOne('/v1/faces/liveness/challenge');
+    // Correct labels and correct order after the reset — not
+    // [approach, approach], which is what a per-step removal produced.
+    expect(req.request.body.steps).toEqual([
+      { challenge: 'fit_oval', image_base64: 'data:image/jpeg;base64,retry1' },
+      { challenge: 'approach', image_base64: 'data:image/jpeg;base64,retry2' },
+    ]);
+
+    // And Review Focus 3 still holds across the whole retry sequence: one
+    // start(), zero stop()s. A reset that stopped and restarted the camera
+    // could be handed a different resolution, shifting the absolute bbox
+    // pixels cross_step.scale_growth compares.
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    expect(stopSpy).not.toHaveBeenCalled();
+
+    req.flush({
+      ok: true,
+      liveness_score: 0.9,
+      steps: [
+        { challenge: 'fit_oval', ok: true, measurements: {} },
+        { challenge: 'approach', ok: true, measurements: {} },
+      ],
+      cross_step: { scale_growth: 1.4, inter_frame_distance: 0.1 },
+    });
+  });
+
+  it('renders a 503 liveness_ready as a server configuration problem, with copy from the coaching table', async () => {
+    const fixture = TestBed.createComponent(ChallengeComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    vi.spyOn(component.camera, 'start').mockResolvedValue(makeStream());
+    vi.spyOn(component.camera, 'captureFrame')
+      .mockReturnValueOnce('data:image/jpeg;base64,step1')
+      .mockReturnValueOnce('data:image/jpeg;base64,step2');
+
+    component.captureStep();
+    component.captureStep();
+    component.submit();
+
+    const req = httpMock.expectOne('/v1/faces/liveness/challenge');
+    req.flush(
+      {
+        detail: 'liveness model not available (run scripts/download_liveness_model.py)',
+        failed_check: 'fit_oval.liveness_ready',
+        steps: [],
+        cross_step: { scale_growth: null, inter_frame_distance: null },
+      },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.serverFault()).toBe(true);
+
+    // The banner's copy is the coaching table's `liveness_ready` row, not
+    // a hand-rolled duplicate that could drift from docs/CLIENT_API.md.
+    const entry = component.serverFaultEntry();
+    expect(entry?.serverFault).toBe(true);
+    const banner = (fixture.nativeElement as HTMLElement).querySelector(
+      '.challenge__server-fault',
+    );
+    expect(banner).not.toBeNull();
+    const bannerText = banner?.textContent ?? '';
+    expect(bannerText).toContain(entry!.title);
+    expect(bannerText).toContain(entry!.advice);
+    // Named as an operator action, so it does not read as a user error.
+    expect(bannerText).toContain('download_liveness_model.py');
   });
 
   it('stops the camera stream when the component is destroyed', () => {
