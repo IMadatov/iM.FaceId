@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 
+import { ChallengeComponent } from './panels/challenge/challenge.component';
 import { DiagnosticsComponent } from './panels/diagnostics/diagnostics.component';
 import { FacesComponent } from './panels/faces/faces.component';
 import { LivenessComponent } from './panels/liveness/liveness.component';
@@ -11,4 +12,5 @@ export const routes: Routes = [
   { path: 'faces', component: FacesComponent },
   { path: 'matching', component: MatchingComponent },
   { path: 'liveness', component: LivenessComponent },
+  { path: 'challenge', component: ChallengeComponent },
 ];
