@@ -145,10 +145,12 @@ function promptForFrame(index: number): string {
       <div class="liveness__row">
         <button
           type="button"
-          [disabled]="frames().length < minFrames || frames().length > maxFrames"
+          [disabled]="
+            submitting() || frames().length < minFrames || frames().length > maxFrames
+          "
           (click)="submit()"
         >
-          Check liveness
+          {{ submitting() ? 'Checking…' : 'Check liveness' }}
         </button>
 
         @if (serverFault()) {
@@ -203,6 +205,7 @@ export class LivenessComponent implements OnDestroy {
   readonly result = signal<LivenessResponse | null>(null);
   readonly error = signal<NormalisedError | null>(null);
   readonly serverFault = signal(false);
+  readonly submitting = signal(false);
 
   constructor(private readonly api: FaceIdApiService) {}
 
@@ -242,6 +245,16 @@ export class LivenessComponent implements OnDestroy {
   }
 
   submit(): void {
+    // In-flight guard, enforced here and not only via the button's
+    // disabled attribute: a disabled attribute is not a guard if anything
+    // else can invoke this handler. Without it a double-click sends two
+    // full multi-frame biometric payloads, and the second response can
+    // land after the first and overwrite an already-rendered verdict with
+    // a stale one.
+    if (this.submitting()) {
+      return;
+    }
+
     const frameCount = this.frames().length;
     if (frameCount < this.minFrames || frameCount > this.maxFrames) {
       return;
@@ -250,6 +263,7 @@ export class LivenessComponent implements OnDestroy {
     this.result.set(null);
     this.error.set(null);
     this.serverFault.set(false);
+    this.submitting.set(true);
 
     const req: FaceLivenessRequest = {
       images_base64: this.frames(),
@@ -265,12 +279,16 @@ export class LivenessComponent implements OnDestroy {
 
     this.api.multiFrameLiveness(req).subscribe({
       next: (res) => {
+        this.submitting.set(false);
         this.result.set(res);
         // Frames have served their purpose; drop them rather than let
         // them outlive the request they were captured for.
         this.frames.set([]);
       },
       error: (err: HttpErrorResponse) => {
+        // Cleared on the error path too: a failed request must not leave
+        // the panel permanently unable to submit again.
+        this.submitting.set(false);
         // A 503 here means the liveness model is not loaded on the
         // server — a configuration problem with no user-side recourse,
         // distinct from a 422 spoof verdict (the capture was processed

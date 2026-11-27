@@ -189,6 +189,68 @@ describe('LivenessComponent', () => {
     expect(text.toLowerCase()).not.toContain('try again');
   });
 
+  it('fires only one request when submit is invoked twice before the first resolves', async () => {
+    const fixture = TestBed.createComponent(LivenessComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    component.frames.set(['f0', 'f1']);
+
+    // Double-click "Check liveness": the second invocation must be
+    // short-circuited while the first is still in flight. Asserted against
+    // the real request queue rather than a spy call count — two full
+    // multi-frame biometric payloads must not reach the wire, and a late
+    // second response must not be able to overwrite the first verdict.
+    component.submit();
+    component.submit();
+
+    const requests = httpMock.match('/v1/faces/liveness');
+    expect(requests.length).toBe(1);
+    expect(component.submitting()).toBe(true);
+
+    requests[0].flush({
+      ok: true,
+      liveness_score: 0.9,
+      frame_count: 2,
+      inter_frame_distance: 0.1,
+      planarity_residual: null,
+    });
+    await fixture.whenStable();
+
+    // Cleared on success, so the panel is not left permanently blocked.
+    expect(component.submitting()).toBe(false);
+  });
+
+  it('clears the in-flight guard after a failed request so the panel can retry', async () => {
+    const fixture = TestBed.createComponent(LivenessComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    component.frames.set(['f0', 'f1']);
+    component.submit();
+    const req = httpMock.expectOne('/v1/faces/liveness');
+    req.flush(
+      { detail: 'liveness check failed (face looks flat: parallax=0.01 < 0.06)' },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await fixture.whenStable();
+
+    expect(component.submitting()).toBe(false);
+
+    // And a subsequent submit genuinely reaches the wire, rather than
+    // being blocked by a guard that was never released on the error path.
+    component.frames.set(['f0', 'f1']);
+    component.submit();
+    httpMock.expectOne('/v1/faces/liveness').flush({
+      ok: true,
+      liveness_score: 0.9,
+      frame_count: 2,
+      inter_frame_distance: 0.1,
+      planarity_residual: null,
+    });
+    await fixture.whenStable();
+  });
+
   it('stops the camera stream when the component is destroyed', () => {
     const fixture = TestBed.createComponent(LivenessComponent);
     fixture.detectChanges();
