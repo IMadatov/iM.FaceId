@@ -129,6 +129,68 @@ curl -s http://localhost:8000/v1/faces \
 
 Optional: enroll a second photo of the same person, then **rebuild groups** or **Search** — both ids should appear together (fraud signal).
 
+## Web UI (optional, off by default)
+
+An Angular app under `web/` gives a browser UI over every endpoint above —
+enroll/search/verify, multi-frame liveness, the two-step challenge flow with
+a live camera guide, and group rebuild — for manual exploration without
+Swagger's raw JSON forms.
+
+**It is not served by default, even though the built assets ship inside both
+Docker images.** `WEB_UI_ENABLED` defaults to `false` in `.env.example` and in
+`docker-compose.yml`. Turn it on explicitly, from your shell, not by editing
+the compose file:
+
+```bash
+WEB_UI_ENABLED=true docker compose up -d
+```
+
+or for a host venv:
+
+```bash
+WEB_UI_ENABLED=true uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open **`http://localhost:8000/ui/`**.
+
+**Why off by default:** Compose publishes the API port on all interfaces
+(`8000:8000`), this service has no authentication layer anywhere in front of
+it, and the UI includes a one-click "Delete all faces" control that calls
+`DELETE /v1/faces` — an unauthenticated, always-on UI would turn that into a
+one-click wipe of every enrolled face for anyone who can reach the port.
+
+**Building `web/` yourself** (only needed if you are not using the images
+built by `docker compose build`, which already bake in the compiled assets):
+
+```bash
+cd web
+npm install
+npm run build
+```
+
+This produces `web/dist/im-faceid-web/browser/`, which `WEB_UI_DIST` (default
+`./web/dist/im-faceid-web/browser`, baked to `/app/web-ui` in both Docker
+images) points at.
+
+**Camera access is `localhost`-only.** Browsers only expose
+`navigator.mediaDevices.getUserMedia` in a *secure context*, and `http://
+localhost` (and usually `http://127.0.0.1`) is specially exempted from the
+HTTPS requirement — `http://<your-LAN-IP>:8000` is not. Opening the UI from
+a phone or another machine on the LAN over plain HTTP gets no camera prompt
+at all; the UI shows an explicit banner explaining this instead of failing
+silently. If you ever need to test from a phone, put an HTTPS tunnel in
+front of port 8000 (any `localhost`-forwarding tunnel tool works) so the
+phone's browser sees a secure context — this project does not configure TLS
+itself, and setting one up is outside the normal workflow.
+
+**Manual verification:** no `/dev/video*` exists on the machines used to
+build this feature, so the camera-dependent flows (multi-frame liveness, the
+challenge flow, and several camera-lifecycle edge cases) cannot be exercised
+by any automated test here. See
+[docs/WEB_UI_VERIFICATION.md](docs/WEB_UI_VERIFICATION.md) for the manual
+checklist a tester with real hardware should run before relying on either
+liveness flow.
+
 ## Environment variables
 
 | Variable | Purpose | Default |
@@ -157,6 +219,8 @@ Optional: enroll a second photo of the same person, then **rebuild groups** or *
 | `FACE_MIN_SIDE_PX` | Default min face bbox side in px; JSON override; `0` disables | `80` |
 | `MAX_IMAGE_SIDE` | Max image side after resize | `640` |
 | `MAX_UPLOAD_BYTES` | Upload size limit (bytes) | `5000000` |
+| `WEB_UI_ENABLED` | Mount the built Angular UI at `/ui` (see [Web UI](#web-ui-optional-off-by-default)) | `false` |
+| `WEB_UI_DIST` | Directory of built UI assets served at `/ui` | `./web/dist/im-faceid-web/browser` |
 
 You can place these in a `.env` file in the project root (see `app/config.py`).
 
