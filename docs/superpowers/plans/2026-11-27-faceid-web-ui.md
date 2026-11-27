@@ -315,13 +315,22 @@ git commit -m "feat(web): normalise the three API error shapes and map coaching 
 
 **Files:**
 - Create: `web/src/app/shared/json-result.component.ts`, `web/src/app/panels/diagnostics/diagnostics.component.ts`, `web/src/app/panels/faces/faces.component.ts`
-- Modify: `web/src/app/app.component.ts`, `web/src/app/app.routes.ts`
+- Modify: `web/src/app/app.component.ts`, `web/src/app/app.routes.ts`, `web/src/app/app.config.ts`
 - Test: `web/src/app/panels/diagnostics/diagnostics.component.spec.ts`, `web/src/app/panels/faces/faces.component.spec.ts`
 
 **Interfaces:**
 - Consumes: `FaceIdApiService` (Task 3), `normaliseError` and `NormalisedError` (Task 4).
 - Produces: `JsonResultComponent` with inputs `result: unknown | null` and `error: NormalisedError | null`; renders a `validation` error as a developer-facing list of `loc`/`msg` pairs and a `message` error as its detail string. Every later panel uses it.
 - Produces: `OverrideFieldsComponent` — the shared override sub-form. Two-way binds a single `overrides` model object with the six keys `blur_min_variance`, `brightness_min`, `brightness_max`, `min_side_px`, `liveness_threshold`, and (when input `includeMatchThreshold` is true) `match_threshold`. Every value starts and stays `null` until the user edits that field. Tasks 7, 8, and 9 consume this exact component name rather than rebuilding the form.
+
+Routing uses `provideRouter(routes, withHashLocation())` in `app.config.ts`. This is
+required, not a preference: the UI is served by a Starlette `StaticFiles` mount, whose
+`html=True` serves `index.html` for a directory request but returns 404 for any unknown
+sub-path. Verified against the real build: `GET /ui/` → 200, `GET /ui/deep/client/route`
+→ 404. Path-style routes would therefore 404 on refresh and on any bookmarked panel. A
+server-side SPA catch-all is not the fix — the spec requires the UI be mounted rather
+than added as routes, to keep the pinned OpenAPI path signature intact. Hash URLs
+(`/ui/#/faces`) are never sent to the server, so the mount stays sufficient. See ruling R5.
 
 Panels: diagnostics covers `GET /health`, `GET /v1/stats`, `GET /v1/faces/count`. Faces covers enroll, check, update, exists, delete, clear-all, and the paged `POST /v1/faces/list`, with a file picker producing base64 and a shared override-fields sub-form whose untouched inputs stay `null`.
 
@@ -341,6 +350,11 @@ it('requires a typed confirmation before calling clearAll', () => {
 });
 it('sends the FileReader data URL unchanged, without stripping the prefix', ...)
 it('pages /v1/faces/list and shows total, limit and offset from the response', ...)
+
+// app.config.spec.ts
+it('configures the router with hash location so deep links survive the StaticFiles mount', () => {
+  // Location strategy must produce '/ui/#/faces', not '/ui/faces'
+});
 it('sends list limit as null when untouched and offset as 0', ...)
 ```
 
