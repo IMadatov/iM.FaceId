@@ -159,6 +159,55 @@ describe('GroupsComponent', () => {
     }
   });
 
+  it('stops polling when a status request itself fails and surfaces the error', async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(GroupsComponent);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+
+      component.rebuild();
+      httpMock
+        .expectOne('/v1/faces/groups/rebuild')
+        .flush(acceptedResponse('run-poll-500'));
+
+      // First tick resolves normally, so the run is genuinely mid-flight
+      // and NOT in a terminal state when the transport failure lands —
+      // this is a failed poll *request*, not a failed run.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      httpMock
+        .expectOne('/v1/faces/groups/rebuild/run-poll-500')
+        .flush(statusResponse('run-poll-500', 'running'));
+      expect(component.polling()).toBe(true);
+
+      // Second tick errors.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      httpMock
+        .expectOne('/v1/faces/groups/rebuild/run-poll-500')
+        .flush(
+          { detail: 'group run store unavailable' },
+          { status: 500, statusText: 'Internal Server Error' },
+        );
+
+      expect(component.polling()).toBe(false);
+      expect(component.rebuildError()?.status).toBe(500);
+
+      fixture.detectChanges();
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+      expect(text).toContain('group run store unavailable');
+
+      // The discriminating half: an implementation that surfaced the
+      // error but left the interval running would issue more status
+      // requests here and fail this, plus httpMock.verify() in afterEach.
+      // No retry and no backoff either — a retrying implementation would
+      // also trip this.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+      httpMock.expectNone('/v1/faces/groups/rebuild/run-poll-500');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders a 409 as "a rebuild is already running"', () => {
     const fixture = TestBed.createComponent(GroupsComponent);
     fixture.detectChanges();
@@ -268,7 +317,7 @@ describe('GroupsComponent', () => {
     expect(rows[2].textContent).toContain('run-oldest');
   });
 
-  it('cancels the poll on component destroy so no further status request is issued', async () => {
+  it('cancels the in-flight status request and schedules no more on destroy', async () => {
     vi.useFakeTimers();
     try {
       const fixture = TestBed.createComponent(GroupsComponent);
@@ -280,16 +329,26 @@ describe('GroupsComponent', () => {
       expect(component.polling()).toBe(true);
 
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      httpMock
-        .expectOne('/v1/faces/groups/rebuild/run-destroy')
-        .flush(statusResponse('run-destroy', 'running'));
+      const poll1 = httpMock.expectOne('/v1/faces/groups/rebuild/run-destroy');
+      poll1.flush(statusResponse('run-destroy', 'running'));
+
+      // Let a second tick fire and deliberately leave it IN FLIGHT —
+      // not flushed. This is the request that must be aborted by
+      // teardown, and the half a clearInterval-only implementation
+      // cannot deliver: clearInterval stops future ticks but cannot
+      // abort a request already issued.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      const inFlight = httpMock.expectOne('/v1/faces/groups/rebuild/run-destroy');
+      expect(inFlight.cancelled).toBe(false);
 
       fixture.destroy();
 
-      // Advance well past several intervals. httpMock.verify() in
-      // afterEach will fail if any request is still outstanding, and the
-      // explicit expectNone below proves no NEW status request fires
-      // after destroy — not merely that a flag was flipped.
+      // The already-issued request is actually aborted, not merely
+      // orphaned to resolve later into a torn-down component's signals.
+      expect(inFlight.cancelled).toBe(true);
+
+      // And no NEW status request is scheduled afterwards — the other
+      // half of cancellation, which clearInterval does provide.
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
       httpMock.expectNone('/v1/faces/groups/rebuild/run-destroy');
     } finally {

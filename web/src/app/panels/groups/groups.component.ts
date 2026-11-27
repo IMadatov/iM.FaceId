@@ -1,6 +1,7 @@
 import { Component, OnDestroy, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 
 import { FaceIdApiService } from '../../api/face-id-api.service';
 import { normaliseError, NormalisedError } from '../../api/api-error';
@@ -30,10 +31,22 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed']);
  * read the current snapshot.
  *
  * This is the only panel in the plan with a timer — every other panel was
- * explicitly forbidden one. The poll is scoped tightly: a single
- * `setInterval` handle, held in `pollHandle` and cleared via
- * `clearInterval` both when a run reaches `completed`/`failed` and in
- * `ngOnDestroy`, so navigating away never leaves a request in flight.
+ * explicitly forbidden one. The poll is scoped tightly and torn down in
+ * two halves, both released together in `stopPolling()` (called when a run
+ * reaches `completed`/`failed`, when a status request itself errors, and
+ * from `ngOnDestroy`):
+ *
+ *   - `pollHandle`, the `setInterval` handle, cleared via `clearInterval`
+ *     so no further tick is ever scheduled;
+ *   - `pollRequest`, the subscription for the status request a tick has
+ *     already put on the wire, unsubscribed so that request is actually
+ *     aborted.
+ *
+ * Both are needed: `clearInterval` alone stops future ticks but cannot
+ * abort a request already issued, which would leave one request in flight
+ * past teardown and let its callback write a signal on a destroyed
+ * component. With both, navigating away really does leave nothing in
+ * flight.
  *
  * All async-written state is a signal — the zoneless app would otherwise
  * show a frozen panel while the poll keeps firing requests underneath it.
@@ -204,6 +217,12 @@ export class GroupsComponent implements OnDestroy {
    * it rather than merely flip a flag the poll callback checks later. */
   private pollHandle: ReturnType<typeof setInterval> | null = null;
 
+  /** Subscription for the status request a tick currently has in flight.
+   * Held alongside `pollHandle` because `clearInterval` stops future ticks
+   * but cannot abort a request already issued; unsubscribing an
+   * HttpClient subscription does abort it. */
+  private pollRequest: Subscription | null = null;
+
   constructor(private readonly api: FaceIdApiService) {}
 
   ngOnDestroy(): void {
@@ -214,6 +233,13 @@ export class GroupsComponent implements OnDestroy {
     if (this.pollHandle !== null) {
       clearInterval(this.pollHandle);
       this.pollHandle = null;
+    }
+    // Abort whatever a tick already put on the wire, so teardown leaves
+    // no request in flight and no late signal write against a destroyed
+    // component.
+    if (this.pollRequest !== null) {
+      this.pollRequest.unsubscribe();
+      this.pollRequest = null;
     }
     this.polling.set(false);
   }
@@ -263,8 +289,9 @@ export class GroupsComponent implements OnDestroy {
   private startPolling(runId: string): void {
     this.polling.set(true);
     this.pollHandle = setInterval(() => {
-      this.api.rebuildStatus(runId).subscribe({
+      this.pollRequest = this.api.rebuildStatus(runId).subscribe({
         next: (status) => {
+          this.pollRequest = null;
           this.currentStatus.set(status);
           // Stop only on a recognised terminal status. Any other value —
           // including one this UI has never seen — keeps the poll alive;
@@ -276,7 +303,10 @@ export class GroupsComponent implements OnDestroy {
         },
         error: (err: HttpErrorResponse) => {
           // A failed poll request itself (not a failed run) stops the
-          // poll and surfaces the error — no retry, no backoff.
+          // poll and surfaces the error — no retry, no backoff. Cleared
+          // first so stopPolling() does not unsubscribe the very
+          // subscription whose error callback is running.
+          this.pollRequest = null;
           this.stopPolling();
           this.rebuildError.set(normaliseError(err));
         },
