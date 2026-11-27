@@ -35,6 +35,7 @@ services:
       MODEL_DIR: /app/models
       LIVENESS_MODEL_PATH: /app/models/liveness/minifasnet_v2.onnx
       FACE_DEVICE: ${FACE_DEVICE:-auto}
+      WEB_UI_ENABLED: ${WEB_UI_ENABLED:-false}
     depends_on:
       qdrant:
         condition: service_healthy
@@ -57,6 +58,7 @@ services:
       MODEL_DIR: /app/models
       LIVENESS_MODEL_PATH: /app/models/liveness/minifasnet_v2.onnx
       FACE_DEVICE: ${FACE_DEVICE:-auto}
+      WEB_UI_ENABLED: ${WEB_UI_ENABLED:-false}
     depends_on:
       qdrant:
         condition: service_healthy

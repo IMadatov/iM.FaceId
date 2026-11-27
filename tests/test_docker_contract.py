@@ -70,3 +70,24 @@ def test_dockerfile_gpu_uses_onnxruntime_gpu():
     assert "onnxruntime>=" not in req.replace("onnxruntime-gpu", "")
     assert "download_models.py" in text
     assert "uvicorn" in text
+
+
+def test_dockerfiles_build_and_copy_the_web_ui():
+    for name in ("Dockerfile", "Dockerfile.gpu"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "AS webbuild" in text, f"{name} has no node build stage"
+        assert "npm" in text
+        assert "--from=webbuild" in text
+        # UI assets must be copied after the model layer so a web edit
+        # does not invalidate the model download cache.
+        assert text.index("download_models.py") < text.index("--from=webbuild")
+        # The image must never ship with the UI mount enabled: compose
+        # publishes 8000:8000 on all interfaces and the Jenkinsfile deploys
+        # this same image. WEB_UI_ENABLED must stay a runtime-only opt-in.
+        assert "WEB_UI_ENABLED" not in text
+
+
+def test_dockerignore_excludes_web_build_artifacts():
+    text = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    for pattern in ("web/node_modules", "web/dist"):
+        assert pattern in text
