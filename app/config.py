@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     challenge_min_scale_growth: float = 1.30
     max_image_side: int = 640
     max_upload_bytes: int = 5_000_000
+    # Serves the built Angular app under /ui via a mount (mounts do not
+    # appear in openapi.json, so this can never change the API's pinned
+    # contract). Off by default: docker-compose publishes 8000 on all
+    # interfaces, and this service has no auth layer in front of
+    # DELETE /v1/faces, so an always-on UI would expose a one-click wipe.
+    web_ui_enabled: bool = False
+    web_ui_dist: str = "./web/dist/im-faceid-web/browser"
     embedding_dim: int = 512
     face_device: str = "auto"
     # Root log level, applied at server startup. INFO is the floor for the

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.challenge_routes import challenge_failed_handler
 from app.api.challenge_routes import router as challenge_router
@@ -228,6 +230,26 @@ async def _production_lifespan(app: FastAPI):
     yield
 
 
+def _mount_web_ui(app: FastAPI, *, enabled: bool, dist: str) -> None:
+    """Serve the built Angular app under /ui, behind WEB_UI_ENABLED.
+
+    A mount, not a router: mounts do not appear in openapi.json, so turning
+    this on can never change the pinned API contract. A missing dist
+    directory is not a startup error -- a flag typo must never stop the
+    API from serving its actual job -- so we just warn and skip the mount.
+    """
+    if not enabled:
+        return
+    if not Path(dist).is_dir():
+        logger.warning(
+            "WEB_UI_ENABLED is true but %r does not exist; not mounting /ui. "
+            "Build the UI with: npm run build --prefix web",
+            dist,
+        )
+        return
+    app.mount("/ui", StaticFiles(directory=dist, html=True), name="web-ui")
+
+
 def create_app(*, testing: bool = False) -> FastAPI:
     app = FastAPI(
         title="iM.FaceId",
@@ -249,6 +271,10 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.add_exception_handler(ChallengeFailedError, challenge_failed_handler)
     app.include_router(router)
     app.include_router(challenge_router)
+    from app.config import get_settings
+
+    settings = get_settings()
+    _mount_web_ui(app, enabled=settings.web_ui_enabled, dist=settings.web_ui_dist)
     return app
 
 app = create_app()
