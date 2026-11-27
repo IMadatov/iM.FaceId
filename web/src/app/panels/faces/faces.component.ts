@@ -10,23 +10,10 @@ import {
   OverrideFieldsComponent,
   Overrides,
 } from '../../shared/override-fields.component';
+import { readFileAsDataUrl } from '../../shared/read-file-as-data-url';
 import type { FaceImageRequest, FaceListRequest, FaceListResponse } from '../../api/models';
 
 const CLEAR_ALL_CONFIRMATION = 'DELETE ALL';
-
-/**
- * Reads an image file as a FileReader data URL. The result (including the
- * `data:image/...;base64,` prefix) is sent to the server unchanged — the
- * API accepts the full data URL. The file never touches storage or logs.
- */
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
 
 /**
  * Faces CRUD panel: enroll, check, update, exists, delete, clear-all, and
@@ -67,41 +54,29 @@ function readFileAsDataUrl(file: File): Promise<string> {
       </div>
 
       <div class="faces__row">
-        <button type="button" [disabled]="!imageBase64" (click)="enroll()">
-          Enroll
-        </button>
+        <button type="button" [disabled]="!imageBase64()" (click)="enroll()">Enroll</button>
         <app-json-result [result]="enrollResult()" [error]="enrollError()" />
       </div>
 
       <div class="faces__row">
-        <button type="button" [disabled]="!imageBase64" (click)="check()">
-          Check
-        </button>
+        <button type="button" [disabled]="!imageBase64()" (click)="check()">Check</button>
         <app-json-result [result]="checkResult()" [error]="checkError()" />
       </div>
 
       <div class="faces__row">
-        <button
-          type="button"
-          [disabled]="!imageBase64 || !faceId"
-          (click)="update()"
-        >
+        <button type="button" [disabled]="!imageBase64() || !faceId" (click)="update()">
           Update
         </button>
         <app-json-result [result]="updateResult()" [error]="updateError()" />
       </div>
 
       <div class="faces__row">
-        <button type="button" [disabled]="!faceId" (click)="checkExists()">
-          Exists
-        </button>
+        <button type="button" [disabled]="!faceId" (click)="checkExists()">Exists</button>
         <app-json-result [result]="existsResult()" [error]="existsError()" />
       </div>
 
       <div class="faces__row">
-        <button type="button" [disabled]="!faceId" (click)="deleteOne()">
-          Delete
-        </button>
+        <button type="button" [disabled]="!faceId" (click)="deleteOne()">Delete</button>
         <app-json-result [result]="deleteResult()" [error]="deleteError()" />
       </div>
 
@@ -111,11 +86,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
           This permanently deletes every embedding in the store. Type
           <code>{{ clearAllConfirmationText }}</code> to enable the button.
         </p>
-        <input
-          type="text"
-          name="clearAllConfirmation"
-          [(ngModel)]="clearAllConfirmation"
-        />
+        <input type="text" name="clearAllConfirmation" [(ngModel)]="clearAllConfirmation" />
         <button
           type="button"
           [disabled]="clearAllConfirmation !== clearAllConfirmationText"
@@ -151,7 +122,13 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export class FacesComponent {
   readonly clearAllConfirmationText = CLEAR_ALL_CONFIRMATION;
 
-  imageBase64: string | null = null;
+  /** A signal, not a plain property. It is written after `await
+   * readFileAsDataUrl(file)` — i.e. from a later task, outside any DOM
+   * event handler — and this app is zoneless, so a plain-property write
+   * there notifies nothing and the `[disabled]="!imageBase64()"` bindings
+   * below are never re-evaluated. That was finding 2 of the whole-branch
+   * review: Enroll/Check/Update stayed disabled with an image loaded. */
+  readonly imageBase64 = signal<string | null>(null);
   liveness = false;
   faceId = '';
 
@@ -189,12 +166,12 @@ export class FacesComponent {
     if (!file) {
       return;
     }
-    this.imageBase64 = await readFileAsDataUrl(file);
+    this.imageBase64.set(await readFileAsDataUrl(file));
   }
 
   private buildImageRequest(): FaceImageRequest {
     return {
-      image_base64: this.imageBase64 ?? '',
+      image_base64: this.imageBase64() ?? '',
       liveness: this.liveness,
       blur_min_variance: this.overrides.blur_min_variance,
       brightness_min: this.overrides.brightness_min,

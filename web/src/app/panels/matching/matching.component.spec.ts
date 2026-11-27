@@ -21,7 +21,7 @@ describe('MatchingComponent', () => {
 
   it('shows match=true with score and the effective threshold from the response', async () => {
     const fixture = TestBed.createComponent(MatchingComponent);
-    fixture.componentInstance.imageBase64 = 'data:image/png;base64,abc';
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
     fixture.componentInstance.verifyFaceId = 'face-1';
     fixture.detectChanges();
 
@@ -46,7 +46,7 @@ describe('MatchingComponent', () => {
 
   it('renders search hits sorted as returned, with face_id and score', async () => {
     const fixture = TestBed.createComponent(MatchingComponent);
-    fixture.componentInstance.imageBase64 = 'data:image/png;base64,abc';
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
     fixture.detectChanges();
 
     fixture.componentInstance.search();
@@ -74,7 +74,7 @@ describe('MatchingComponent', () => {
 
   it('sends limit and min_score as null when untouched', () => {
     const fixture = TestBed.createComponent(MatchingComponent);
-    fixture.componentInstance.imageBase64 = 'data:image/png;base64,abc';
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
     fixture.detectChanges();
 
     fixture.componentInstance.search();
@@ -88,7 +88,7 @@ describe('MatchingComponent', () => {
 
   it('renders an empty results array as "no matches" rather than a blank panel', async () => {
     const fixture = TestBed.createComponent(MatchingComponent);
-    fixture.componentInstance.imageBase64 = 'data:image/png;base64,abc';
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
     fixture.detectChanges();
 
     fixture.componentInstance.search();
@@ -103,7 +103,7 @@ describe('MatchingComponent', () => {
 
   it('never sends match_threshold override as anything but null until explicitly set, for verify', () => {
     const fixture = TestBed.createComponent(MatchingComponent);
-    fixture.componentInstance.imageBase64 = 'data:image/png;base64,abc';
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
     fixture.componentInstance.verifyFaceId = 'face-1';
     fixture.detectChanges();
 
@@ -197,5 +197,102 @@ describe('MatchingComponent', () => {
     await fixture.whenStable();
 
     expect(errorEl()).toBeNull();
+  });
+
+  // Finding 2 (whole-branch review), matching's half: the file-picker route
+  // to Verify and Search. imageBase64 is written after an `await` here, and
+  // in this zoneless app a plain-property write there notified nothing.
+  // The camera route (captureFromCamera) writes it synchronously inside a
+  // DOM event handler and so appeared to work — which is why twelve scoped
+  // reviews missed this.
+  //
+  // Asynchronous FileReader stub, real DOM change event, no manual
+  // detectChanges(), assertions on the buttons' disabled attributes.
+  it('enables Verify and Search from a real async FileReader read', async () => {
+    const fixture = TestBed.createComponent(MatchingComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const findButton = (label: string) =>
+      Array.from(el.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === label,
+      ) as HTMLButtonElement;
+
+    expect(findButton('Search').disabled).toBe(true);
+    expect(findButton('Verify').disabled).toBe(true);
+
+    const dataUrl = 'data:image/png;base64,ZmFrZS1pbWFnZS1ieXRlcw==';
+    const fileReaderSpy = vi
+      .spyOn(FileReader.prototype, 'readAsDataURL')
+      .mockImplementation(function (this: FileReader) {
+        setTimeout(() => {
+          Object.defineProperty(this, 'result', { value: dataUrl, configurable: true });
+          this.onload?.(new Event('load') as unknown as ProgressEvent<FileReader>);
+        }, 0);
+      });
+
+    const input = el.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File([Uint8Array.from([1, 2, 3])], 'face.png', { type: 'image/png' });
+    Object.defineProperty(input, 'files', { value: [file] });
+
+    input.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 0));
+    await fixture.whenStable();
+
+    expect(findButton('Search').disabled).toBe(false);
+    // Verify additionally needs a face_id, so it stays disabled — proof
+    // these assertions read the real bindings rather than a blanket
+    // re-enable.
+    expect(findButton('Verify').disabled).toBe(true);
+
+    findButton('Search').click();
+    const req = httpMock.expectOne('/v1/faces/search');
+    expect(req.request.body.image_base64).toBe(dataUrl);
+    req.flush({ results: [], threshold: 0.5 });
+
+    fileReaderSpy.mockRestore();
+  });
+
+  // The synchronous sibling of the test above, pinning the route that
+  // already worked before finding 2 was fixed (matching.component.ts's
+  // captureFromCamera). It had no coverage, and the instruction with the
+  // finding-2 fix was explicitly not to regress it: a signal write from a
+  // DOM event handler must still enable Search on the same tick.
+  it('enables Search from a synchronous camera capture', async () => {
+    const fixture = TestBed.createComponent(MatchingComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const findButton = (label: string) =>
+      Array.from(el.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === label,
+      ) as HTMLButtonElement;
+
+    const camera = (
+      fixture.componentInstance as unknown as {
+        camera: { start: () => Promise<MediaStream>; captureFrame: () => string };
+      }
+    ).camera;
+    const dataUrl = 'data:image/jpeg;base64,Y2FwdHVyZWQ=';
+    vi.spyOn(camera, 'start').mockResolvedValue({} as MediaStream);
+    vi.spyOn(camera, 'captureFrame').mockReturnValue(dataUrl);
+
+    expect(findButton('Search').disabled).toBe(true);
+
+    findButton('Start camera').click();
+    await new Promise((r) => setTimeout(r, 0));
+    await fixture.whenStable();
+
+    findButton('Capture frame').click();
+    await fixture.whenStable();
+
+    expect(findButton('Search').disabled).toBe(false);
+
+    findButton('Search').click();
+    const req = httpMock.expectOne('/v1/faces/search');
+    expect(req.request.body.image_base64).toBe(dataUrl);
+    req.flush({ results: [], threshold: 0.5 });
+
+    vi.restoreAllMocks();
   });
 });

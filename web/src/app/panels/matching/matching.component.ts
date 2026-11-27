@@ -10,6 +10,7 @@ import {
   OverrideFieldsComponent,
   Overrides,
 } from '../../shared/override-fields.component';
+import { readFileAsDataUrl } from '../../shared/read-file-as-data-url';
 import { CameraService } from '../../camera/camera.service';
 import { CameraPreviewComponent } from '../../camera/camera-preview.component';
 import type {
@@ -19,24 +20,6 @@ import type {
   SearchResponse,
   VerifyResponse,
 } from '../../api/models';
-
-/**
- * Reads an image file as a FileReader data URL. The result (including the
- * `data:image/...;base64,` prefix) is sent to the server unchanged — the
- * API accepts the full data URL. The file never touches storage or logs.
- *
- * Mirrors the identical helper in faces.component.ts; kept local rather
- * than imported because that one is not exported, and this is the only
- * other call site today.
- */
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
 
 /**
  * 1:1 verify and 1:N search panels. Both share one image source (file
@@ -93,7 +76,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
           face_id
           <input type="text" name="verifyFaceId" [(ngModel)]="verifyFaceId" />
         </label>
-        <button type="button" [disabled]="!imageBase64 || !verifyFaceId" (click)="verify()">
+        <button type="button" [disabled]="!imageBase64() || !verifyFaceId" (click)="verify()">
           Verify
         </button>
         <app-json-result [result]="verifyResult()" [error]="verifyError()" />
@@ -109,7 +92,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
           min_score
           <input type="number" name="searchMinScore" [(ngModel)]="searchMinScore" />
         </label>
-        <button type="button" [disabled]="!imageBase64" (click)="search()">Search</button>
+        <button type="button" [disabled]="!imageBase64()" (click)="search()">Search</button>
         @if (searchResult()) {
           @if (searchResult()!.results.length === 0) {
             <p>No matches.</p>
@@ -136,7 +119,13 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export class MatchingComponent implements OnDestroy {
   protected readonly camera = inject(CameraService);
 
-  imageBase64: string | null = null;
+  /** A signal, not a plain property. The camera route writes it
+   * synchronously inside a DOM event handler (`captureFromCamera`), which
+   * is why it appeared to work; the file-picker route writes it after
+   * `await readFileAsDataUrl(file)`, and in this zoneless app that write
+   * notified nothing, so Verify and Search stayed disabled with an image
+   * loaded. Finding 2 of the whole-branch review. */
+  readonly imageBase64 = signal<string | null>(null);
   verifyFaceId = '';
   searchLimit: number | null = null;
   searchMinScore: number | null = null;
@@ -170,7 +159,7 @@ export class MatchingComponent implements OnDestroy {
     if (!file) {
       return;
     }
-    this.imageBase64 = await readFileAsDataUrl(file);
+    this.imageBase64.set(await readFileAsDataUrl(file));
   }
 
   /**
@@ -195,7 +184,7 @@ export class MatchingComponent implements OnDestroy {
   }
 
   captureFromCamera(): void {
-    this.imageBase64 = this.camera.captureFrame();
+    this.imageBase64.set(this.camera.captureFrame());
   }
 
   stopCamera(): void {
@@ -205,7 +194,7 @@ export class MatchingComponent implements OnDestroy {
 
   private buildImageRequest(): FaceImageRequest {
     return {
-      image_base64: this.imageBase64 ?? '',
+      image_base64: this.imageBase64() ?? '',
       liveness: false,
       blur_min_variance: this.overrides.blur_min_variance,
       brightness_min: this.overrides.brightness_min,
