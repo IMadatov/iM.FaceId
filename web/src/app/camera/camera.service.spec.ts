@@ -29,6 +29,64 @@ describe('CameraService', () => {
     });
   }
 
+  /**
+   * Stubs frame size as 0x0 until `afterMs` has elapsed, then as
+   * `width`x`height`. This is the real-camera case `play()` resolving does
+   * not cover: playback has started but no frame has been decoded yet, so
+   * the element legitimately still reports 0.
+   */
+  function stubDeferredVideoDimensions(width: number, height: number, afterMs: number): void {
+    let ready = false;
+    setTimeout(() => {
+      ready = true;
+    }, afterMs);
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', {
+      configurable: true,
+      get: () => (ready ? width : 0),
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', {
+      configurable: true,
+      get: () => (ready ? height : 0),
+    });
+  }
+
+  /**
+   * Intercepts width/height on every canvas the service creates and records
+   * the complete (width, height) pair. The service assigns width before
+   * height, so recording on the height assignment is what captures a pair
+   * with both values populated — recording on the width assignment would
+   * read back a height of 0 and silently compare only widths.
+   */
+  function recordCanvasSizes(): Array<{ width: number; height: number }> {
+    const sizes: Array<{ width: number; height: number }> = [];
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string, options?: unknown) => {
+      const el = originalCreateElement(tagName, options as ElementCreationOptions);
+      if (tagName === 'canvas') {
+        const canvas = el as HTMLCanvasElement;
+        let w = 0;
+        let h = 0;
+        Object.defineProperty(canvas, 'width', {
+          configurable: true,
+          get: () => w,
+          set: (v: number) => {
+            w = v;
+          },
+        });
+        Object.defineProperty(canvas, 'height', {
+          configurable: true,
+          get: () => h,
+          set: (v: number) => {
+            h = v;
+            sizes.push({ width: w, height: h });
+          },
+        });
+      }
+      return el;
+    });
+    return sizes;
+  }
+
   function fakeTrack(): MediaStreamTrack {
     return { stop: vi.fn(), kind: 'video' } as unknown as MediaStreamTrack;
   }
@@ -65,6 +123,7 @@ describe('CameraService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -103,39 +162,12 @@ describe('CameraService', () => {
       value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
     });
 
-    let capturedWidth = 0;
-    let capturedHeight = 0;
-    const originalCreateElement = document.createElement.bind(document);
-    vi.spyOn(document, 'createElement').mockImplementation((tagName: string, options?: unknown) => {
-      const el = originalCreateElement(tagName, options as ElementCreationOptions);
-      if (tagName === 'canvas') {
-        const canvas = el as HTMLCanvasElement;
-        Object.defineProperty(canvas, 'width', {
-          configurable: true,
-          get: () => capturedWidth,
-          set: (v: number) => {
-            capturedWidth = v;
-          },
-        });
-        Object.defineProperty(canvas, 'height', {
-          configurable: true,
-          get: () => capturedHeight,
-          set: (v: number) => {
-            capturedHeight = v;
-          },
-        });
-      }
-      return el;
-    });
+    const sizes = recordCanvasSizes();
 
     await service.start();
     service.captureFrame();
 
-    expect(Math.max(capturedWidth, capturedHeight)).toBe(640);
-    expect(capturedWidth).toBeGreaterThan(0);
-    expect(capturedHeight).toBeGreaterThan(0);
-    expect(capturedWidth).toBeLessThanOrEqual(640);
-    expect(capturedHeight).toBeLessThanOrEqual(640);
+    expect(sizes).toEqual([{ width: 640, height: 360 }]);
   });
 
   it('leaves an already-small frame alone rather than upscaling', async () => {
@@ -147,36 +179,12 @@ describe('CameraService', () => {
       value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
     });
 
-    let capturedWidth = 0;
-    let capturedHeight = 0;
-    const originalCreateElement = document.createElement.bind(document);
-    vi.spyOn(document, 'createElement').mockImplementation((tagName: string, options?: unknown) => {
-      const el = originalCreateElement(tagName, options as ElementCreationOptions);
-      if (tagName === 'canvas') {
-        const canvas = el as HTMLCanvasElement;
-        Object.defineProperty(canvas, 'width', {
-          configurable: true,
-          get: () => capturedWidth,
-          set: (v: number) => {
-            capturedWidth = v;
-          },
-        });
-        Object.defineProperty(canvas, 'height', {
-          configurable: true,
-          get: () => capturedHeight,
-          set: (v: number) => {
-            capturedHeight = v;
-          },
-        });
-      }
-      return el;
-    });
+    const sizes = recordCanvasSizes();
 
     await service.start();
     service.captureFrame();
 
-    expect(capturedWidth).toBe(320);
-    expect(capturedHeight).toBe(240);
+    expect(sizes).toEqual([{ width: 320, height: 240 }]);
   });
 
   it('produces a data URL under 5 MB decoded for a 4K source', async () => {
@@ -207,32 +215,7 @@ describe('CameraService', () => {
       value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
     });
 
-    const sizes: Array<{ width: number; height: number }> = [];
-    const originalCreateElement = document.createElement.bind(document);
-    vi.spyOn(document, 'createElement').mockImplementation((tagName: string, options?: unknown) => {
-      const el = originalCreateElement(tagName, options as ElementCreationOptions);
-      if (tagName === 'canvas') {
-        const canvas = el as HTMLCanvasElement;
-        let w = 0;
-        let h = 0;
-        Object.defineProperty(canvas, 'width', {
-          configurable: true,
-          get: () => w,
-          set: (v: number) => {
-            w = v;
-            sizes.push({ width: w, height: h });
-          },
-        });
-        Object.defineProperty(canvas, 'height', {
-          configurable: true,
-          get: () => h,
-          set: (v: number) => {
-            h = v;
-          },
-        });
-      }
-      return el;
-    });
+    const sizes = recordCanvasSizes();
 
     await service.start();
     service.captureFrame();
@@ -244,6 +227,9 @@ describe('CameraService', () => {
 
     expect(sizes.length).toBe(2);
     expect(sizes[0]).toEqual(sizes[1]);
+    // Pin the actual value too, so this cannot pass by both frames being
+    // equally wrong (e.g. both 1x1, or both recomputed to the new size).
+    expect(sizes[0]).toEqual({ width: 360, height: 640 });
   });
 
   it('exposes the active track after start()', async () => {
@@ -324,5 +310,53 @@ describe('CameraService', () => {
 
     service.stop();
     expect(trackB.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a real frame size when the video reports 0x0 at play() resolution', async () => {
+    setSecureContext(true);
+    // play() resolves when playback starts, not when the first frame is
+    // decoded, so the element reports 0x0 for the first ~120 ms here.
+    stubDeferredVideoDimensions(3840, 2160, 120);
+    const stream = fakeStream([fakeTrack()]);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+    });
+
+    const sizes = recordCanvasSizes();
+
+    await service.start();
+    service.captureFrame();
+
+    // The session must be scaled from the real 3840x2160, not pinned to
+    // 1x1 by a sentinel fallback reading the transient 0.
+    expect(sizes).toEqual([{ width: 640, height: 360 }]);
+  });
+
+  it('rejects rather than capturing 1x1 when the video never reports a frame size', async () => {
+    setSecureContext(true);
+    stubVideoDimensions(0, 0);
+    const track = fakeTrack();
+    const stream = fakeStream([track]);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+    });
+
+    vi.useFakeTimers();
+    try {
+      const pending = service.start();
+      // Attach the rejection assertion before advancing, so the rejection
+      // is never momentarily unhandled.
+      const assertion = expect(pending).rejects.toThrow(/never reported a frame size/i);
+      await vi.advanceTimersByTimeAsync(4000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // The camera must not be left held open by a start() that failed.
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(service.track).toBeNull();
   });
 });

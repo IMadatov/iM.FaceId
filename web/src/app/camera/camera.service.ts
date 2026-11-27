@@ -3,6 +3,16 @@ import { Injectable, signal } from '@angular/core';
 const MAX_CAPTURE_SIDE = 640;
 
 /**
+ * How long `start()` waits for the video element to report a real frame
+ * size before giving up. `play()` resolves when playback *starts*, not when
+ * the first frame is decoded, so `videoWidth`/`videoHeight` can still be 0
+ * at that moment on a slow-starting camera. Short enough that a genuinely
+ * absent or blocked camera fails fast.
+ */
+const DIMENSION_WAIT_TIMEOUT_MS = 3000;
+const DIMENSION_WAIT_POLL_MS = 50;
+
+/**
  * Owns the camera `MediaStream` and the frame-capture arithmetic.
  *
  * `start()` checks `isSecureContext()` before touching
@@ -20,15 +30,41 @@ const MAX_CAPTURE_SIDE = 640;
  * element briefly reports a different size) would silently corrupt that
  * comparison.
  *
+ * Because those dimensions are computed once and bind the whole session,
+ * `start()` waits for the video element to report a genuinely non-zero
+ * frame size before computing them, and throws if it never does. There is
+ * deliberately no sentinel fallback: a `|| 1` here would not degrade a
+ * single frame, it would pin every frame of the session to 1x1, which
+ * renders a normal-looking preview while every capture is a one-pixel
+ * image the server then rejects with a `min_side` error pointing nowhere
+ * near the real cause. A loud failure is correct; a silent 1x1 session is
+ * the spec's named anti-goal in its corrupted-rather-than-dead form.
+ *
  * Holds no knowledge of the oval guide — that is the preview component's
  * concern.
  */
 @Injectable({ providedIn: 'root' })
 export class CameraService {
   private stream: MediaStream | null = null;
-  private readonly video: HTMLVideoElement = document.createElement('video');
+  private readonly video: HTMLVideoElement = CameraService.createCaptureVideo();
   private captureWidth = 0;
   private captureHeight = 0;
+
+  /**
+   * The offscreen element frames are drawn from. It is never attached to
+   * the document — the preview component renders its own `<video>` for
+   * display. `muted` and `playsInline` are both set because a detached,
+   * unmuted video element is the configuration browsers are most free to
+   * deprioritise for decode scheduling, and Safari will not play inline
+   * without `playsInline`. Neither has a downside on a capture-only
+   * element.
+   */
+  private static createCaptureVideo(): HTMLVideoElement {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    return video;
+  }
 
   private readonly trackSignal = signal<MediaStreamTrack | null>(null);
 
@@ -68,13 +104,47 @@ export class CameraService {
     this.video.srcObject = stream;
     await this.video.play();
 
-    const sourceWidth = this.video.videoWidth || 1;
-    const sourceHeight = this.video.videoHeight || 1;
+    try {
+      await this.waitForFrameSize();
+    } catch (err) {
+      // Release the camera we just acquired: the caller got a rejection
+      // and has no reason to expect it still holds the device.
+      this.stop();
+      throw err;
+    }
+
+    const sourceWidth = this.video.videoWidth;
+    const sourceHeight = this.video.videoHeight;
     const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(sourceWidth, sourceHeight));
     this.captureWidth = Math.round(sourceWidth * scale);
     this.captureHeight = Math.round(sourceHeight * scale);
 
     return stream;
+  }
+
+  /**
+   * Resolves once the video element reports a non-zero frame size, or
+   * throws once `DIMENSION_WAIT_TIMEOUT_MS` has elapsed. Polling rather
+   * than waiting on `loadedmetadata` alone: dimensions can populate later
+   * than that event fires, so the event is a latency optimisation at best
+   * and a missed wake-up at worst, whereas re-reading the property is
+   * authoritative every time.
+   */
+  private async waitForFrameSize(): Promise<void> {
+    const deadline = Date.now() + DIMENSION_WAIT_TIMEOUT_MS;
+
+    while (this.video.videoWidth === 0 || this.video.videoHeight === 0) {
+      if (Date.now() >= deadline) {
+        throw new Error(
+          'The camera started but never reported a frame size within ' +
+            `${DIMENSION_WAIT_TIMEOUT_MS} ms (videoWidth/videoHeight ` +
+            'stayed 0), so no frame can be captured. The device may be ' +
+            'held by another application or blocked by the operating ' +
+            'system. The camera has been released; try starting again.',
+        );
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, DIMENSION_WAIT_POLL_MS));
+    }
   }
 
   stop(): void {
