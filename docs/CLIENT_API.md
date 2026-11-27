@@ -170,10 +170,33 @@ Errors match enroll for the shared pipeline (invalid image, no face, quality, li
 ### `POST /v1/faces/liveness` — Passive multi-frame liveness
 
 Passive multi-frame liveness. Send 2–`liveness_max_frames` (default 5) frames
-of the same person. Passes only when the mean per-frame anti-spoof score
-clears `liveness_threshold` **and** the frames vary enough between each other
-(max pairwise embedding cosine distance ≥ `liveness_min_distance`), which
-rejects a static photo or screen held to the camera. No face is stored.
+of the same person as `images_base64`. No face is stored, no embedding is
+returned.
+
+The request passes only when **all** of these clear:
+
+1. Mean per-frame anti-spoof score ≥ `liveness_threshold`.
+2. Max pairwise embedding cosine distance ≥ `liveness_min_distance` — rejects
+   a static photo or screen held to the camera, whose frames are near-identical.
+3. **Motion parallax (planarity).** A homography fit to the four near-coplanar
+   keypoints (eyes, mouth corners) predicts where the nose should land in the
+   other frame; a flat photo reprojects its nose almost perfectly, a real head
+   does not. This residual is only meaningful once the head has actually
+   turned, so it is gated by two settings together:
+   - `liveness_min_view_change` — minimum observed head turn before the
+     parallax residual is trusted at all.
+   - `liveness_min_planarity` — minimum max-pairwise nose-reprojection
+     residual once the turn is large enough to judge.
+
+**Client implication:** frame variation alone is not enough — the frames need
+a genuine head rotation. The scale is log face-aspect ratio: the default
+`liveness_min_view_change` of `0.025` is roughly **13° of yaw**; a real face
+turning that far scores about `0.10` on the planarity residual, well above the
+`0.06` floor, while a **5° wobble reaches only `0.009`** and is rejected as
+"not enough head movement" before planarity is even checked. A capture of
+**straight → right → left → straight works well; three frontal selfies do
+not.** Set `liveness_min_planarity` to `0` to disable both this check and the
+view-change gate (e.g. when the deployed model pack provides no keypoints).
 
 **Request**
 
@@ -185,7 +208,9 @@ rejects a static photo or screen held to the camera. No face is stored.
   "brightness_max": null,
   "min_side_px": null,
   "liveness_threshold": null,
-  "liveness_min_distance": null
+  "liveness_min_distance": null,
+  "liveness_min_planarity": null,
+  "liveness_min_view_change": null
 }
 ```
 
@@ -194,13 +219,30 @@ Optional fields override the server defaults when non-null.
 **Response 200**
 
 ```json
-{ "ok": true, "liveness_score": 0.97, "frame_count": 3, "inter_frame_distance": 0.11 }
+{
+  "ok": true,
+  "liveness_score": 0.97,
+  "frame_count": 3,
+  "inter_frame_distance": 0.11,
+  "planarity_residual": 0.16
+}
 ```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `ok` | boolean | Always `true` on a 200 (failures come back as error status codes). |
+| `liveness_score` | number | Mean per-frame anti-spoof score. |
+| `frame_count` | integer | Number of frames evaluated. |
+| `inter_frame_distance` | number | Max pairwise embedding cosine distance across frames. |
+| `planarity_residual` | number \| null | Max pairwise nose-reprojection residual. `null` when the planarity check was relaxed to `0`. |
 
 **Errors:** `400` invalid/oversized frame; `422` validation (fewer than 2 or
 more than `liveness_max_frames` frames, unknown field), no/multiple faces in a
-frame, quality failure, mean score below threshold, or frames too similar;
-`503` liveness model not installed.
+frame, quality failure, mean score below threshold, frames too similar, head
+did not turn enough to judge parallax ("not enough head movement"), or no
+parallax detected once turned enough ("face looks flat"); `503` liveness model
+not installed, or the face model pack exposes no keypoints (planarity check
+cannot run — set `liveness_min_planarity` to `0` to disable it).
 
 ---
 
@@ -669,6 +711,9 @@ Clients may override per request; these are typical env defaults:
 | Search min score / limit | `0.40` / `5` (max `20`) | 1:N search floor and result cap |
 | List limit | `100` (max `1000`) | Max face IDs per `/v1/faces/list` page |
 | Liveness threshold | `0.50` | Minimum mean anti-spoof score |
+| `liveness_min_distance` | `0.05` | Minimum inter-frame embedding cosine distance |
+| `liveness_min_planarity` | `0.06` | Minimum nose-reprojection residual once turned enough. `0` disables both this and the view-change gate below |
+| `liveness_min_view_change` | `0.025` | Minimum head turn (≈ 13° of yaw) before the planarity residual is trusted |
 | Blur min variance | `50` | Minimum Laplacian variance of the face crop |
 | Brightness | `40`–`220` | Allowed mean brightness range of the face crop |
 | Min face side | `80` px | Minimum face bounding-box side |
