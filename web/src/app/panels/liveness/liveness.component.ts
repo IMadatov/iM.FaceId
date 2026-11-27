@@ -83,6 +83,14 @@ function promptForFrame(index: number): string {
         <h3>Camera</h3>
         @if (!stream()) {
           <button type="button" (click)="startCamera()">Start camera</button>
+          <!-- Rendered on the no-stream side of the guard deliberately: a
+               failed start() never sets the stream signal, so anything written in
+               the @else branch (including <app-camera-preview>'s own
+               insecure-context banner) can never be reached by a user whose
+               camera failed to start. This is where they are standing. -->
+          @if (cameraError()) {
+            <p class="liveness__camera-error">{{ cameraError() }}</p>
+          }
         } @else {
           <app-camera-preview [stream]="stream()" [ovalHeightFraction]="0.7" />
           <div>
@@ -126,11 +134,7 @@ function promptForFrame(index: number): string {
         </label>
         <label>
           liveness_min_planarity
-          <input
-            type="number"
-            name="liveness_min_planarity"
-            [(ngModel)]="livenessMinPlanarity"
-          />
+          <input type="number" name="liveness_min_planarity" [(ngModel)]="livenessMinPlanarity" />
         </label>
         <label>
           liveness_min_view_change
@@ -145,9 +149,7 @@ function promptForFrame(index: number): string {
       <div class="liveness__row">
         <button
           type="button"
-          [disabled]="
-            submitting() || frames().length < minFrames || frames().length > maxFrames
-          "
+          [disabled]="submitting() || frames().length < minFrames || frames().length > maxFrames"
           (click)="submit()"
         >
           {{ submitting() ? 'Checking…' : 'Check liveness' }}
@@ -157,8 +159,8 @@ function promptForFrame(index: number): string {
           <div class="liveness__server-fault">
             <p class="liveness__heading">Liveness check unavailable (HTTP 503)</p>
             <p>
-              The liveness model is not loaded on the server. This is not something you can fix
-              by retrying — an operator needs to run
+              The liveness model is not loaded on the server. This is not something you can fix by
+              retrying — an operator needs to run
               <code>scripts/download_liveness_model.py</code> on the server.
             </p>
           </div>
@@ -186,6 +188,11 @@ function promptForFrame(index: number): string {
       border: 1px solid #c00;
       padding: 0.5rem;
     }
+    .liveness__camera-error {
+      color: #c00;
+      border: 1px solid #c00;
+      padding: 0.5rem;
+    }
   `,
 })
 export class LivenessComponent implements OnDestroy {
@@ -201,6 +208,10 @@ export class LivenessComponent implements OnDestroy {
 
   readonly stream = signal<MediaStream | null>(null);
   readonly frames = signal<string[]>([]);
+
+  /** Why a signal and not a plain property: it is written from the catch of
+   * an `async` method, i.e. after an `await`, and this app is zoneless. */
+  readonly cameraError = signal<string | null>(null);
 
   readonly result = signal<LivenessResponse | null>(null);
   readonly error = signal<NormalisedError | null>(null);
@@ -222,9 +233,25 @@ export class LivenessComponent implements OnDestroy {
     return promptForFrame(this.frames().length);
   }
 
+  /**
+   * `CameraService.start()` rejects with a hand-written explanatory message
+   * for every failure mode it knows about (insecure context, absent
+   * `getUserMedia`, no frame size within 3 s) and with the browser's own
+   * `NotAllowedError`/`NotReadableError` for a denied permission or a
+   * device held elsewhere. Without this catch the rejection is unhandled,
+   * `stream` stays null, and the panel's visible text is byte-identical to
+   * before the click — the spec's named anti-goal, a silently dead camera.
+   */
   async startCamera(): Promise<void> {
-    const stream = await this.camera.start();
-    this.stream.set(stream);
+    try {
+      const stream = await this.camera.start();
+      // Cleared only on a success, so a retry that works clears the
+      // previous explanation rather than leaving it stale on screen.
+      this.cameraError.set(null);
+      this.stream.set(stream);
+    } catch (err) {
+      this.cameraError.set(err instanceof Error ? err.message : 'The camera could not be started.');
+    }
   }
 
   captureFromCamera(): void {

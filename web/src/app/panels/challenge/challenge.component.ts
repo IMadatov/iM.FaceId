@@ -93,6 +93,14 @@ interface StepStateRow {
         <h3>Camera</h3>
         @if (!stream()) {
           <button type="button" (click)="startCamera()">Start camera</button>
+          <!-- Rendered on the no-stream side of the guard deliberately: a
+               failed start() never sets the stream signal, so anything written in
+               the later branches (including <app-camera-preview>'s own
+               insecure-context banner) can never be reached by a user whose
+               camera failed to start. This is where they are standing. -->
+          @if (cameraError()) {
+            <p class="challenge__camera-error">{{ cameraError() }}</p>
+          }
         } @else if (stepIndex() < STEP_ORDER.length) {
           <app-camera-preview [stream]="stream()" [ovalHeightFraction]="currentOvalFraction()" />
           <div>
@@ -266,6 +274,11 @@ interface StepStateRow {
       border: 1px solid #c00;
       padding: 0.5rem;
     }
+    .challenge__camera-error {
+      color: #c00;
+      border: 1px solid #c00;
+      padding: 0.5rem;
+    }
     .challenge__coaching {
       border: 1px solid #999;
       padding: 0.5rem;
@@ -298,6 +311,10 @@ export class ChallengeComponent implements OnDestroy {
   readonly stream = signal<MediaStream | null>(null);
   readonly steps = signal<ChallengeStep[]>([]);
 
+  /** Why a signal and not a plain property: it is written from the catch of
+   * an `async` method, i.e. after an `await`, and this app is zoneless. */
+  readonly cameraError = signal<string | null>(null);
+
   readonly result = signal<ChallengeLivenessResponse | null>(null);
   readonly error = signal<NormalisedError | null>(null);
   readonly serverFault = signal(false);
@@ -327,9 +344,25 @@ export class ChallengeComponent implements OnDestroy {
     return challenge ? OVAL_FRACTION[challenge] : null;
   }
 
+  /**
+   * `CameraService.start()` rejects with a hand-written explanatory message
+   * for every failure mode it knows about (insecure context, absent
+   * `getUserMedia`, no frame size within 3 s) and with the browser's own
+   * `NotAllowedError`/`NotReadableError` for a denied permission or a
+   * device held elsewhere. Without this catch the rejection is unhandled,
+   * `stream` stays null, and the panel's visible text is byte-identical to
+   * before the click — the spec's named anti-goal, a silently dead camera.
+   */
   async startCamera(): Promise<void> {
-    const stream = await this.camera.start();
-    this.stream.set(stream);
+    try {
+      const stream = await this.camera.start();
+      // Cleared only on a success, so a retry that works clears the
+      // previous explanation rather than leaving it stale on screen.
+      this.cameraError.set(null);
+      this.stream.set(stream);
+    } catch (err) {
+      this.cameraError.set(err instanceof Error ? err.message : 'The camera could not be started.');
+    }
   }
 
   captureStep(): void {

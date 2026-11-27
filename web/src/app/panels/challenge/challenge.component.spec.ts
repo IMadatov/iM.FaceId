@@ -1,8 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 
 import { ChallengeComponent } from './challenge.component';
@@ -38,9 +35,7 @@ describe('ChallengeComponent', () => {
     fixture.detectChanges();
     const component = fixture.componentInstance;
 
-    const startSpy = vi
-      .spyOn(component.camera, 'start')
-      .mockResolvedValue(makeStream());
+    const startSpy = vi.spyOn(component.camera, 'start').mockResolvedValue(makeStream());
     const stopSpy = vi.spyOn(component.camera, 'stop');
     const captureSpy = vi
       .spyOn(component.camera, 'captureFrame')
@@ -155,9 +150,7 @@ describe('ChallengeComponent', () => {
     const component = fixture.componentInstance;
 
     vi.spyOn(component.camera, 'start').mockResolvedValue(makeStream());
-    vi.spyOn(component.camera, 'captureFrame').mockReturnValue(
-      'data:image/jpeg;base64,x',
-    );
+    vi.spyOn(component.camera, 'captureFrame').mockReturnValue('data:image/jpeg;base64,x');
 
     await component.startCamera();
     fixture.detectChanges();
@@ -308,9 +301,7 @@ describe('ChallengeComponent', () => {
 
     const stepStates = component.stepStates();
     expect(stepStates.find((s) => s.challenge === 'fit_oval')?.state).toBe('failed');
-    expect(stepStates.find((s) => s.challenge === 'approach')?.state).toBe(
-      'not-attempted',
-    );
+    expect(stepStates.find((s) => s.challenge === 'approach')?.state).toBe('not-attempted');
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text.toLowerCase()).toContain('not attempted');
@@ -448,9 +439,7 @@ describe('ChallengeComponent', () => {
     fixture.detectChanges();
     const component = fixture.componentInstance;
 
-    const startSpy = vi
-      .spyOn(component.camera, 'start')
-      .mockResolvedValue(makeStream());
+    const startSpy = vi.spyOn(component.camera, 'start').mockResolvedValue(makeStream());
     const stopSpy = vi.spyOn(component.camera, 'stop');
     vi.spyOn(component.camera, 'captureFrame')
       .mockReturnValueOnce('data:image/jpeg;base64,first1')
@@ -532,9 +521,7 @@ describe('ChallengeComponent', () => {
     // a hand-rolled duplicate that could drift from docs/CLIENT_API.md.
     const entry = component.serverFaultEntry();
     expect(entry?.serverFault).toBe(true);
-    const banner = (fixture.nativeElement as HTMLElement).querySelector(
-      '.challenge__server-fault',
-    );
+    const banner = (fixture.nativeElement as HTMLElement).querySelector('.challenge__server-fault');
     expect(banner).not.toBeNull();
     const bannerText = banner?.textContent ?? '';
     expect(bannerText).toContain(entry!.title);
@@ -552,5 +539,68 @@ describe('ChallengeComponent', () => {
     fixture.destroy();
 
     expect(stopSpy).toHaveBeenCalled();
+  });
+
+  // Finding 1 (whole-branch review): a failed camera.start() used to be
+  // completely invisible. The error is rendered on the *no-stream* side of
+  // the `@if (!stream())` guard, because that is the only branch a user
+  // whose start() failed can ever see — <app-camera-preview>'s own
+  // insecure-context banner lives in the @else and is therefore
+  // unreachable in exactly the case it was written for.
+  //
+  // Driven through the real DOM control, not by calling startCamera()
+  // directly: the bug was in the rendering surface as much as in the
+  // missing try/catch, so a test that bypasses the template cannot
+  // discriminate the fix. Mutating the template to move this block into
+  // the @else branch, or removing the try/catch, both fail this test.
+  it('renders the camera failure reason next to Start camera, and clears it on a later success', async () => {
+    const fixture = TestBed.createComponent(ChallengeComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const startButton = () =>
+      Array.from(el.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Start camera',
+      ) as HTMLButtonElement;
+
+    const camera = (
+      fixture.componentInstance as unknown as {
+        camera: { start: () => Promise<MediaStream> };
+      }
+    ).camera;
+
+    const insecure = 'Camera access requires a secure context (HTTPS or localhost).';
+    const startSpy = vi.spyOn(camera, 'start').mockRejectedValueOnce(new Error(insecure));
+
+    // Scoped to the panel's own error element rather than the whole
+    // textContent: jsdom reports window.isSecureContext === false, so once
+    // a stream exists <app-camera-preview> renders its own banner with
+    // similar wording. Asserting on this element is what distinguishes
+    // "the panel told the user" from "the preview happens to say
+    // something" — and the preview is precisely the surface that cannot be
+    // reached when start() fails.
+    const errorEl = () => el.querySelector('.challenge__camera-error');
+
+    expect(errorEl()).toBeNull();
+
+    startButton().click();
+    await new Promise((r) => setTimeout(r, 0));
+    await fixture.whenStable();
+
+    // The service's own explanatory message reaches the screen verbatim...
+    expect(errorEl()?.textContent ?? '').toContain(insecure);
+    // ...rendered where the user actually is: still on the no-stream side,
+    // with Start camera still offered. If this block were moved into the
+    // @else branch (the shape that looks like a fix but is not), errorEl()
+    // would be null here.
+    expect(startButton()).toBeTruthy();
+
+    // A retry that works must clear the stale explanation.
+    startSpy.mockResolvedValueOnce(makeStream());
+    startButton().click();
+    await new Promise((r) => setTimeout(r, 0));
+    await fixture.whenStable();
+
+    expect(errorEl()).toBeNull();
   });
 });
