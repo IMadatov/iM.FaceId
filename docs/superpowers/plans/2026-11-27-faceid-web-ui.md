@@ -21,6 +21,9 @@
 - **`pytest` and `docker compose up` must work for someone who never installs npm.**
 - **Mount path is `/ui`.** It cannot shadow `/v1`, `/health`, `/docs`, `/openapi.json`.
 - **Angular project name is `im-faceid-web`**, so the build output is `web/dist/im-faceid-web/browser`.
+- **The app is zoneless; all async-written component state must be a `signal()`.** The Angular 22 scaffold has no zone.js, so a plain property mutated inside an HTTP `subscribe` callback updates the object but never re-renders — the panel silently shows stale data and no error is raised. Discovered in Task 5. Applies to every panel and to `CameraService`. See ruling R6.
+- **Routing is hash-based** — `provideRouter(routes, withHashLocation())`. Starlette's `html=True` does directory-index fallback, not SPA fallback, so path-style routes 404 on refresh. See ruling R5.
+- **Component file names follow the current Angular CLI convention** (`app.ts`, not `app.component.ts`). Where this plan writes `app.component.ts` it means the scaffold's actual `app.ts`. Shared components live in `web/src/app/shared/`.
 - Server defaults to hardcode as hints: `liveness_max_frames` 5, `challenge_fill_far_min/_max` 0.30/0.45, `challenge_fill_near_min/_max` 0.60/0.85, `challenge_center_tolerance` 0.08, client oval height fractions 0.37 (`fit_oval`) and 0.72 (`approach`), `max_upload_bytes` 5_000_000, `max_image_side` 640.
 
 ## Review Focus
