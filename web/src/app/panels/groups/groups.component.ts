@@ -79,9 +79,7 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed']);
 
         @if (currentStatus()) {
           <div class="groups__status">
-            <p>
-              run_id: {{ currentStatus()!.run_id }}, status: {{ currentStatus()!.status }}
-            </p>
+            <p>run_id: {{ currentStatus()!.run_id }}, status: {{ currentStatus()!.status }}</p>
             <p>
               face_count: {{ fmt(currentStatus()!.face_count) }}, group_count:
               {{ fmt(currentStatus()!.group_count) }}

@@ -295,4 +295,43 @@ describe('MatchingComponent', () => {
 
     vi.restoreAllMocks();
   });
+
+  // Finding 3 (whole-branch review). Harm here is a stale verdict rather
+  // than bad data: two requests race and the *first* response can land
+  // last, settling the panel on the earlier answer with no indication it
+  // is not the latest.
+  it('fires one request per double-clicked Verify and Search, and re-arms after a failure', async () => {
+    const fixture = TestBed.createComponent(MatchingComponent);
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
+    fixture.componentInstance.verifyFaceId = 'face-1';
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const findButton = (prefix: string) =>
+      Array.from(el.querySelectorAll('button')).find((b) =>
+        b.textContent?.trim().startsWith(prefix),
+      ) as HTMLButtonElement;
+
+    findButton('Verify').click();
+    findButton('Verify').click();
+    httpMock
+      .expectOne('/v1/faces/face-1/verify')
+      .flush({ match: true, score: 0.9, threshold: 0.5 });
+    await fixture.whenStable();
+    expect(findButton('Verify').disabled).toBe(false);
+
+    findButton('Search').click();
+    findButton('Search').click();
+    httpMock.expectOne('/v1/faces/search').flush({ results: [], threshold: 0.5 });
+    await fixture.whenStable();
+    expect(findButton('Search').disabled).toBe(false);
+
+    // Cleared on the error path too.
+    findButton('Search').click();
+    httpMock
+      .expectOne('/v1/faces/search')
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    expect(findButton('Search').disabled).toBe(false);
+  });
 });

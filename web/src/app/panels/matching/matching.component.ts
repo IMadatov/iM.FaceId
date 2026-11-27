@@ -76,8 +76,12 @@ import type {
           face_id
           <input type="text" name="verifyFaceId" [(ngModel)]="verifyFaceId" />
         </label>
-        <button type="button" [disabled]="!imageBase64() || !verifyFaceId" (click)="verify()">
-          Verify
+        <button
+          type="button"
+          [disabled]="!imageBase64() || !verifyFaceId || verifySubmitting()"
+          (click)="verify()"
+        >
+          {{ verifySubmitting() ? 'Verifying…' : 'Verify' }}
         </button>
         <app-json-result [result]="verifyResult()" [error]="verifyError()" />
       </div>
@@ -92,7 +96,9 @@ import type {
           min_score
           <input type="number" name="searchMinScore" [(ngModel)]="searchMinScore" />
         </label>
-        <button type="button" [disabled]="!imageBase64()" (click)="search()">Search</button>
+        <button type="button" [disabled]="!imageBase64() || searchSubmitting()" (click)="search()">
+          {{ searchSubmitting() ? 'Searching…' : 'Search' }}
+        </button>
         @if (searchResult()) {
           @if (searchResult()!.results.length === 0) {
             <p>No matches.</p>
@@ -137,6 +143,15 @@ export class MatchingComponent implements OnDestroy {
   /** Why a signal and not a plain property: it is written from the catch of
    * an `async` method, i.e. after an `await`, and this app is zoneless. */
   readonly cameraError = signal<string | null>(null);
+
+  /** One in-flight guard per submitting control, set before the request
+   * and cleared on *both* the next and error callbacks — a guard cleared
+   * only on success permanently bricks its control after one failure.
+   * Without these, a double-click races two requests and the *first*
+   * response can land last, settling the panel on the stale verdict with
+   * no indication it is not the latest. */
+  readonly verifySubmitting = signal(false);
+  readonly searchSubmitting = signal(false);
 
   readonly verifyResult = signal<VerifyResponse | null>(null);
   readonly verifyError = signal<NormalisedError | null>(null);
@@ -205,6 +220,10 @@ export class MatchingComponent implements OnDestroy {
   }
 
   verify(): void {
+    if (this.verifySubmitting()) {
+      return;
+    }
+    this.verifySubmitting.set(true);
     this.verifyResult.set(null);
     this.verifyError.set(null);
     const req: FaceVerifyRequest = {
@@ -212,12 +231,22 @@ export class MatchingComponent implements OnDestroy {
       match_threshold: this.overrides.match_threshold,
     };
     this.api.verify(this.verifyFaceId, req).subscribe({
-      next: (res) => this.verifyResult.set(res),
-      error: (err: HttpErrorResponse) => this.verifyError.set(normaliseError(err)),
+      next: (res) => {
+        this.verifySubmitting.set(false);
+        this.verifyResult.set(res);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.verifySubmitting.set(false);
+        this.verifyError.set(normaliseError(err));
+      },
     });
   }
 
   search(): void {
+    if (this.searchSubmitting()) {
+      return;
+    }
+    this.searchSubmitting.set(true);
     this.searchResult.set(null);
     this.searchError.set(null);
     const req: FaceSearchRequest = {
@@ -226,8 +255,14 @@ export class MatchingComponent implements OnDestroy {
       min_score: this.searchMinScore,
     };
     this.api.search(req).subscribe({
-      next: (res) => this.searchResult.set(res),
-      error: (err: HttpErrorResponse) => this.searchError.set(normaliseError(err)),
+      next: (res) => {
+        this.searchSubmitting.set(false);
+        this.searchResult.set(res);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.searchSubmitting.set(false);
+        this.searchError.set(normaliseError(err));
+      },
     });
   }
 }

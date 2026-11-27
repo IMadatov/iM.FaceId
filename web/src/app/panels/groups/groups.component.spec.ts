@@ -1,8 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 
 import { GroupsComponent } from './groups.component';
@@ -135,14 +132,12 @@ describe('GroupsComponent', () => {
       expect(component.polling()).toBe(true);
 
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      httpMock
-        .expectOne('/v1/faces/groups/rebuild/run-err')
-        .flush(
-          statusResponse('run-err', 'failed', {
-            error: 'ANN index build exploded',
-            finished_at: '2026-10-16T05:00:05',
-          }),
-        );
+      httpMock.expectOne('/v1/faces/groups/rebuild/run-err').flush(
+        statusResponse('run-err', 'failed', {
+          error: 'ANN index build exploded',
+          finished_at: '2026-10-16T05:00:05',
+        }),
+      );
 
       expect(component.polling()).toBe(false);
       expect(component.currentStatus()?.status).toBe('failed');
@@ -167,9 +162,7 @@ describe('GroupsComponent', () => {
       const component = fixture.componentInstance;
 
       component.rebuild();
-      httpMock
-        .expectOne('/v1/faces/groups/rebuild')
-        .flush(acceptedResponse('run-poll-500'));
+      httpMock.expectOne('/v1/faces/groups/rebuild').flush(acceptedResponse('run-poll-500'));
 
       // First tick resolves normally, so the run is genuinely mid-flight
       // and NOT in a terminal state when the transport failure lands —
@@ -215,10 +208,7 @@ describe('GroupsComponent', () => {
 
     component.rebuild();
     const req = httpMock.expectOne('/v1/faces/groups/rebuild');
-    req.flush(
-      { detail: 'a rebuild is already running' },
-      { status: 409, statusText: 'Conflict' },
-    );
+    req.flush({ detail: 'a rebuild is already running' }, { status: 409, statusText: 'Conflict' });
 
     expect(component.polling()).toBe(false);
     expect(component.rebuildError()?.status).toBe(409);
@@ -244,10 +234,7 @@ describe('GroupsComponent', () => {
 
     const req = httpMock.expectOne('/v1/faces/groups/list');
     expect(req.request.body).toEqual({ min_size: 1 });
-    req.flush(
-      { detail: 'min_size must be >= 2' },
-      { status: 400, statusText: 'Bad Request' },
-    );
+    req.flush({ detail: 'min_size must be >= 2' }, { status: 400, statusText: 'Bad Request' });
 
     expect(component.groupsError()?.status).toBe(400);
 
@@ -308,9 +295,7 @@ describe('GroupsComponent', () => {
     ]);
 
     fixture.detectChanges();
-    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll(
-      '[data-testid="run-row"]',
-    );
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="run-row"]');
     expect(rows.length).toBe(3);
     expect(rows[0].textContent).toContain('run-newest');
     expect(rows[1].textContent).toContain('run-middle');

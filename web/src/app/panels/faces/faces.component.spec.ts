@@ -80,7 +80,7 @@ describe('FacesComponent', () => {
     fixture.detectChanges();
 
     // A click with an empty/wrong confirmation must not call the API.
-    fixture.componentInstance.clearAllConfirmation = 'not it';
+    fixture.componentInstance.clearAllConfirmation.set('not it');
     fixture.componentInstance.clearAll();
     httpMock.expectNone('/v1/faces');
 
@@ -102,7 +102,7 @@ describe('FacesComponent', () => {
     confirmationInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(fixture.componentInstance.clearAllConfirmation).toBe('DELETE ALL');
+    expect(fixture.componentInstance.clearAllConfirmation()).toBe('DELETE ALL');
     expect(findButton().disabled).toBe(false);
 
     fixture.componentInstance.clearAll();
@@ -236,5 +236,96 @@ describe('FacesComponent', () => {
     expect(req.request.body.brightness_max).toBeNull();
     expect(req.request.body.liveness_threshold).toBeNull();
     req.flush({ face_id: 'face-1', liveness_score: null });
+  });
+
+  // Finding 3 (whole-branch review), the data-corrupting instance. The
+  // server mints a fresh uuid4 per request, so two POSTs for one person
+  // leave two distinct face_ids and two embeddings permanently in the
+  // store — only the second response's id is rendered, so the first
+  // duplicate is invisible and skews every later 1:N search and group
+  // rebuild. expectOne() is what discriminates: with the guard removed,
+  // two requests are open and it throws.
+  it('fires exactly one POST /v1/faces for a double-clicked Enroll, and re-arms after a failure', async () => {
+    const fixture = TestBed.createComponent(FacesComponent);
+    fixture.componentInstance.imageBase64.set('data:image/png;base64,abc');
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const enroll = () =>
+      Array.from(el.querySelectorAll('button')).find((b) =>
+        b.textContent?.trim().startsWith('Enroll'),
+      ) as HTMLButtonElement;
+
+    enroll().click();
+    enroll().click();
+
+    const req = httpMock.expectOne('/v1/faces');
+    req.flush({ face_id: 'face-1', liveness_score: null });
+    await fixture.whenStable();
+
+    // Guard cleared on the success path: the control is usable again.
+    expect(enroll().disabled).toBe(false);
+
+    // And cleared on the error path too — a guard cleared only on success
+    // would brick the control permanently after one failed request.
+    enroll().click();
+    httpMock
+      .expectOne('/v1/faces')
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    expect(enroll().disabled).toBe(false);
+
+    enroll().click();
+    httpMock.expectOne('/v1/faces').flush({ face_id: 'face-2', liveness_score: null });
+  });
+
+  // Finding 6 (whole-branch review). The typed string is the only guard
+  // this UI places on DELETE /v1/faces in a service with no
+  // authentication anywhere, and it is single-use by design. Before the
+  // fix it survived the wipe, so the button stayed enabled for the rest of
+  // the session and one stray click wiped a freshly enrolled set.
+  it('disarms the Delete all faces button again after a successful wipe', async () => {
+    const fixture = TestBed.createComponent(FacesComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const findButton = () =>
+      Array.from(el.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Delete all faces'),
+      ) as HTMLButtonElement;
+    const confirmationInput = el.querySelector(
+      'input[name="clearAllConfirmation"]',
+    ) as HTMLInputElement;
+
+    expect(findButton().disabled).toBe(true);
+
+    confirmationInput.value = 'DELETE ALL';
+    confirmationInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(findButton().disabled).toBe(false);
+
+    findButton().click();
+    // Finding 3 also applies here: one DELETE, not two, for a double click.
+    findButton().click();
+    const req = httpMock.expectOne('/v1/faces');
+    expect(req.request.method).toBe('DELETE');
+    req.flush({ cleared: true, deleted_count: 5 });
+    await fixture.whenStable();
+
+    // Re-armed only by a fresh deliberate act.
+    expect(findButton().disabled).toBe(true);
+    expect(fixture.componentInstance.clearAllConfirmation()).toBe('');
+
+    // A failed wipe, by contrast, keeps the operator's stated intent so
+    // they can retry without retyping.
+    confirmationInput.value = 'DELETE ALL';
+    confirmationInput.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    findButton().click();
+    httpMock
+      .expectOne('/v1/faces')
+      .flush({ detail: 'nope' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    expect(findButton().disabled).toBe(false);
   });
 });
