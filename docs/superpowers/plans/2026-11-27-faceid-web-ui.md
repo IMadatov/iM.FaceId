@@ -150,8 +150,13 @@ from app.api.schemas import FaceLivenessRequest, LivenessResponse
 def test_client_api_documents_every_liveness_field():
     text = (ROOT / "docs" / "CLIENT_API.md").read_text(encoding="utf-8")
     for name in (*FaceLivenessRequest.model_fields, *LivenessResponse.model_fields):
-        assert name in text, f"docs/CLIENT_API.md does not mention {name!r}"
+        # Backticked form only. A bare `name in text` is near-vacuous for
+        # short fields -- LivenessResponse.ok would match "look", "token",
+        # and so on, so the test would pass against an undocumented field.
+        assert f"`{name}`" in text, f"CLIENT_API.md does not mention `{name}`"
 ```
+
+Every field must therefore appear in backticks somewhere in the file, which is how the existing field tables already write them.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -196,7 +201,7 @@ git commit -m "docs: document the planarity gate on /v1/faces/liveness"
 
 - [ ] **Step 1: Scaffold the Angular app**
 
-Run: `cd web && npx -p @angular/cli ng new im-faceid-web --directory . --style=css --ssr=false --routing` (accept defaults otherwise). Set `baseHref` to `/ui/` in the build options of `web/angular.json`, so assets resolve under the mount path. Add a dev proxy (`web/proxy.conf.json`) routing `/v1` and `/health` to `http://127.0.0.1:8000`, wired into the `serve` target. Add `web/node_modules/` and `web/dist/` to `.gitignore`.
+Run: `mkdir -p web && cd web && npx -p @angular/cli ng new im-faceid-web --directory . --style=css --ssr=false --routing` (accept defaults otherwise). Set `baseHref` to `/ui/` in the build options of `web/angular.json`, so assets resolve under the mount path. Add a dev proxy (`web/proxy.conf.json`) routing `/v1` and `/health` to `http://127.0.0.1:8000`, wired into the `serve` target. Add `web/node_modules/` and `web/dist/` to `.gitignore`.
 
 - [ ] **Step 2: Write the failing service tests**
 
@@ -316,6 +321,7 @@ git commit -m "feat(web): normalise the three API error shapes and map coaching 
 **Interfaces:**
 - Consumes: `FaceIdApiService` (Task 3), `normaliseError` and `NormalisedError` (Task 4).
 - Produces: `JsonResultComponent` with inputs `result: unknown | null` and `error: NormalisedError | null`; renders a `validation` error as a developer-facing list of `loc`/`msg` pairs and a `message` error as its detail string. Every later panel uses it.
+- Produces: `OverrideFieldsComponent` — the shared override sub-form. Two-way binds a single `overrides` model object with the six keys `blur_min_variance`, `brightness_min`, `brightness_max`, `min_side_px`, `liveness_threshold`, and (when input `includeMatchThreshold` is true) `match_threshold`. Every value starts and stays `null` until the user edits that field. Tasks 7, 8, and 9 consume this exact component name rather than rebuilding the form.
 
 Panels: diagnostics covers `GET /health`, `GET /v1/stats`, `GET /v1/faces/count`. Faces covers enroll, check, update, exists, delete, clear-all, and the paged `POST /v1/faces/list`, with a file picker producing base64 and a shared override-fields sub-form whose untouched inputs stay `null`.
 
