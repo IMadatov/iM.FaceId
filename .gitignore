@@ -10,3 +10,5 @@ models/
 .vscode/
 /graphify-out
 .superpowers/
+web/node_modules/
+web/dist/
