@@ -77,11 +77,11 @@ in a log or an error payload — and the UI persists nothing itself: no
 Use a saved face photo (file picker, not camera) for this section so these
 checks don't depend on the camera working yet.
 
-- [ ] **Diagnostics panel** (`/ui/diagnostics`): click each of "GET /health",
+- [ ] **Diagnostics panel** (`/ui/#/diagnostics`): click each of "GET /health",
   "GET /v1/stats", "GET /v1/faces/count". **Expected:** each button's result
   renders a 2xx JSON body with no error panel.
 
-- [ ] **Faces panel** (`/ui/faces`): choose the known face image via the file
+- [ ] **Faces panel** (`/ui/#/faces`): choose the known face image via the file
   input, click **Enroll**. **Expected:** JSON result shows a `face_id`
   (UUID-looking string) and no error.
 
@@ -93,7 +93,7 @@ checks don't depend on the camera working yet.
   **Expected:** the just-enrolled `face_id` appears in the returned list and
   `total` is at least 1.
 
-- [ ] **Matching panel** (`/ui/matching`): with the same image loaded via the
+- [ ] **Matching panel** (`/ui/#/matching`): with the same image loaded via the
   file input, enter the enrolled `face_id` under "Verify (1:1)", click
   **Verify**. **Expected:** result shows `match: true` and a `score` above
   the configured threshold (default 0.40).
@@ -102,7 +102,7 @@ checks don't depend on the camera working yet.
   the result list is non-empty and includes the enrolled `face_id` at the
   top with a high score.
 
-- [ ] **Groups panel** (`/ui/groups`): click **Start rebuild**, then poll
+- [ ] **Groups panel** (`/ui/#/groups`): click **Start rebuild**, then poll
   (the panel polls automatically) until `status` shows `completed`.
   **Expected:** `status: completed`, `face_count` ≥ 1, no `error` text. Then
   click **Load snapshot** under "Groups snapshot". **Expected:** `run_id` is
@@ -112,7 +112,7 @@ checks don't depend on the camera working yet.
   field, click **Delete all faces**. **Expected:** `deleted_count` ≥ 1 and a
   subsequent **List** click shows `total: 0`.
 
-## 3. Multi-frame liveness — genuine head turn (`/ui/liveness`)
+## 3. Multi-frame liveness — genuine head turn (`/ui/#/liveness`)
 
 This is the item the stale doc used to get wrong: the server's
 `liveness_min_view_change` default (0.025) corresponds to roughly **13
@@ -149,7 +149,7 @@ scores about 0.009, well under the floor. You must actually turn your head.
   complaint) — the flat photo must **not** pass. If it passes, that is a
   bug: file it with the numeric scores you recorded, not the image.
 
-## 4. Challenge-response liveness — two real steps (`/ui/challenge`)
+## 4. Challenge-response liveness — two real steps (`/ui/#/challenge`)
 
 - [ ] Click **Start camera**. **Expected:** live preview with a tighter oval
   guide than the Liveness panel's (fit_oval ≈ 0.37 of frame height).
@@ -183,7 +183,7 @@ scores about 0.009, well under the floor. You must actually turn your head.
 
 - [ ] Find this machine's LAN IP (e.g. `ip addr` / `ifconfig`) and, with the
   server still running and bound to `0.0.0.0` or the LAN interface, open
-  `http://<LAN-IP>:8000/ui/liveness` (or `/ui/challenge`, or `/ui/matching`)
+  `http://<LAN-IP>:8000/ui/#/liveness` (or `/ui/#/challenge`, or `/ui/#/matching`)
   from the **same** machine's browser (a second tab is fine).
 
   **Expected:** the camera preview area renders the red-bordered banner
