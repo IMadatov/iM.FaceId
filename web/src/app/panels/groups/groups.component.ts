@@ -48,6 +48,11 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed']);
  * component. With both, navigating away really does leave nothing in
  * flight.
  *
+ * One handle is enough because a tick that finds `pollRequest` non-null
+ * skips itself rather than issuing a second request: there is never more
+ * than one status request in flight, so the single handle is always the
+ * right one and a response can never land out of order.
+ *
  * All async-written state is a signal — the zoneless app would otherwise
  * show a frozen panel while the poll keeps firing requests underneath it.
  */
@@ -73,7 +78,16 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed']);
           top_k
           <input type="number" name="rebuildTopK" [(ngModel)]="rebuildTopK" />
         </label>
-        <button type="button" [disabled]="rebuildSubmitting()" (click)="rebuild()">
+        <!-- The disabled binding includes polling() so that it matches the
+             label on the line below, which already reads "Rebuilding…"
+             for the whole of the poll.
+             Without it the button re-enables the moment the 202 lands and
+             a user who clicks the control that just told them it is busy
+             discards the live poll and fires a second POST, which the
+             server answers 409 — and the first run's progress display is
+             gone with no way to re-attach, because the run_id was
+             cleared. -->
+        <button type="button" [disabled]="rebuildSubmitting() || polling()" (click)="rebuild()">
           {{ rebuildSubmitting() || polling() ? 'Rebuilding…' : 'Start rebuild' }}
         </button>
 
@@ -287,7 +301,27 @@ export class GroupsComponent implements OnDestroy {
   private startPolling(runId: string): void {
     this.polling.set(true);
     this.pollHandle = setInterval(() => {
-      this.pollRequest = this.api.rebuildStatus(runId).subscribe({
+      // Skip the tick entirely while a status request is still
+      // outstanding, rather than issuing a second one and overwriting the
+      // first's abort handle. The overwrite made the earlier request
+      // unabortable and able to land *after* the poll had already stopped:
+      // a slow status call (a rebuild over a large store takes ~1.2 s
+      // against a 500 ms interval) would see tick 2's `completed` fire
+      // stopPolling(), which unsubscribed only tick 2, and then tick 1's
+      // earlier `running` body would overwrite currentStatus — leaving a
+      // finished run displayed as permanently mid-flight with the interval
+      // already cleared, so nothing would ever correct it.
+      //
+      // Skipping, rather than holding a set of in-flight subscriptions,
+      // keeps the deliberate two-handle teardown intact (one interval, one
+      // request) and makes out-of-order landing impossible rather than
+      // merely abortable. A slow server then polls at its own response
+      // rate, which is the better behaviour anyway.
+      if (this.pollRequest !== null) {
+        return;
+      }
+
+      const sub = this.api.rebuildStatus(runId).subscribe({
         next: (status) => {
           this.pollRequest = null;
           this.currentStatus.set(status);
@@ -309,6 +343,15 @@ export class GroupsComponent implements OnDestroy {
           this.rebuildError.set(normaliseError(err));
         },
       });
+
+      // Only retain the handle if the request is genuinely still open. If
+      // the response landed synchronously the callback above has already
+      // nulled `pollRequest`, and assigning here would resurrect a closed
+      // subscription into the field the skip-check reads — permanently
+      // skipping every subsequent tick.
+      if (!sub.closed) {
+        this.pollRequest = sub;
+      }
     }, POLL_INTERVAL_MS);
   }
 

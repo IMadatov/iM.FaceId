@@ -340,4 +340,117 @@ describe('GroupsComponent', () => {
       vi.useRealTimers();
     }
   });
+
+  // Finding 7 (whole-branch review). A status request that outlives the
+  // 500 ms interval used to have its abort handle overwritten by the next
+  // tick, making it unabortable and able to land out of order. The
+  // sequence below is exactly the reported failure: tick 1's request stays
+  // outstanding across tick 2's deadline, and tick 2 must not issue a
+  // second one. With the skip removed, expectOne() sees two matching open
+  // requests and throws.
+  it('skips a poll tick while a status request is still outstanding', async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(GroupsComponent);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      const statusUrl = '/v1/faces/groups/rebuild/run-slow';
+
+      component.rebuild();
+      httpMock.expectOne('/v1/faces/groups/rebuild').flush(acceptedResponse('run-slow'));
+
+      // Tick 1 issues request A and it stays outstanding — a rebuild over
+      // a large store takes well over one interval. match() rather than
+      // expectOne() throughout, because expectOne() also removes what it
+      // matched from the controller's open list, which would make the
+      // "no second request" observation below vacuous.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      const firstWindow = httpMock.match(statusUrl);
+      expect(firstWindow.length).toBe(1);
+      const a = firstWindow[0];
+
+      // Tick 2 and tick 3 both fall due while A is still in flight — it has
+      // deliberately not been flushed. Neither tick may issue a request.
+      // Without the skip check this is 2: one request per tick, each
+      // overwriting the previous tick's abort handle.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+      expect(httpMock.match(statusUrl).length).toBe(0);
+
+      // A lands: still running, so the poll continues at the server's own
+      // response rate.
+      a.flush(statusResponse('run-slow', 'running'));
+      expect(component.polling()).toBe(true);
+
+      // The next tick is now free to issue request B.
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      const b = httpMock.expectOne('/v1/faces/groups/rebuild/run-slow');
+      b.flush(
+        statusResponse('run-slow', 'completed', {
+          face_count: 11,
+          group_count: 3,
+          finished_at: '2026-10-16T05:00:05',
+        }),
+      );
+
+      // The terminal status stands: there is no earlier in-flight request
+      // left to overwrite it with a stale "running" body, which was the
+      // reported harm — a finished run displayed as permanently mid-flight
+      // with the interval already cleared.
+      expect(component.polling()).toBe(false);
+      expect(component.currentStatus()?.status).toBe('completed');
+      expect(component.currentStatus()?.face_count).toBe(11);
+
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+      httpMock.expectNone('/v1/faces/groups/rebuild/run-slow');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Finding 9 (whole-branch review): the button's disabled binding read
+  // only rebuildSubmitting(), while its label branched on
+  // rebuildSubmitting() || polling(). Between the 202 and the terminal
+  // status it was therefore clickable while reading "Rebuilding…", and
+  // clicking it discarded the live poll and fired a second POST the server
+  // answers 409 — with the first run's progress gone and its run_id
+  // cleared, so there was no way to re-attach.
+  it('keeps the rebuild button disabled for as long as it reads Rebuilding', async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(GroupsComponent);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      const button = () =>
+        Array.from(el.querySelectorAll('button')).find((b) =>
+          /Rebuilding|Start rebuild/.test(b.textContent ?? ''),
+        ) as HTMLButtonElement;
+
+      expect(button().textContent?.trim()).toBe('Start rebuild');
+      expect(button().disabled).toBe(false);
+
+      button().click();
+      httpMock.expectOne('/v1/faces/groups/rebuild').flush(acceptedResponse('run-label'));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      // The 202 has cleared rebuildSubmitting, but polling() is now true:
+      // the label says busy, so the control must be unclickable.
+      expect(button().textContent?.trim()).toBe('Rebuilding…');
+      expect(button().disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      httpMock
+        .expectOne('/v1/faces/groups/rebuild/run-label')
+        .flush(statusResponse('run-label', 'completed'));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      // And re-enabled, with the label back, once the run is terminal.
+      expect(button().textContent?.trim()).toBe('Start rebuild');
+      expect(button().disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
