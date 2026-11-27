@@ -229,7 +229,7 @@ it('never writes image data to localStorage or sessionStorage', () => {
 
 - [ ] **Step 3: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL — `FaceIdApiService` not found.
 
 - [ ] **Step 4: Write `models.ts` and implement `FaceIdApiService`**
@@ -238,7 +238,7 @@ Service is `providedIn: 'root'`, takes `HttpClient`, and uses a relative base pa
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
@@ -286,7 +286,7 @@ it('returns a generic entry for an unknown failed_check rather than undefined', 
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL — modules not found.
 
 - [ ] **Step 3: Implement `normaliseError`**
@@ -299,7 +299,7 @@ A record keyed by the suffix after the step prefix (`face_detection`, `min_side`
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
@@ -346,7 +346,7 @@ it('sends list limit as null when untouched and offset as 0', ...)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL — components not found.
 
 - [ ] **Step 3: Implement `JsonResultComponent` and the two panels**
@@ -355,7 +355,7 @@ The clear-all control requires typing `DELETE ALL` to enable, per the destructiv
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -395,7 +395,7 @@ it('stop() releases every track', ...)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL — `CameraService` not found.
 
 - [ ] **Step 3: Implement `CameraService`**
@@ -408,7 +408,7 @@ Video element plus an absolutely-positioned SVG ellipse overlay. When `isSecureC
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
@@ -440,7 +440,7 @@ it('renders an empty results array as "no matches" rather than a blank panel', .
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL
 
 - [ ] **Step 3: Implement `MatchingComponent`**
@@ -449,7 +449,7 @@ Displays the server's echoed `threshold` next to the score rather than a hardcod
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -487,7 +487,7 @@ it('renders a 503 as a server configuration problem, not a capture failure', ...
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL
 
 - [ ] **Step 3: Implement `LivenessComponent`**
@@ -496,7 +496,7 @@ Frame picker capped at the hardcoded hint 5 (`liveness_max_frames`) with a minim
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -536,7 +536,7 @@ it('renders liveness_score as the minimum of the per-step scores, as returned', 
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL
 
 - [ ] **Step 3: Implement `ChallengeComponent`**
@@ -545,7 +545,7 @@ A two-step wizard over a single `CameraService.start()` session; the camera is s
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -579,7 +579,7 @@ it('lists runs newest first as returned, without re-sorting', ...)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: FAIL
 
 - [ ] **Step 3: Implement `GroupsComponent`**
@@ -588,7 +588,7 @@ Poll `rebuildStatus` on a 500 ms interval, matching the client pseudocode in `do
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd web && npm test -- --watch=false --browsers=ChromeHeadless`
+Run: `cd web && npm test -- --watch=false`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -694,5 +694,5 @@ git commit -m "docs: add web UI verification checklist and README section"
 
 - The frontend tasks (3–10) depend on Task 3's model and service names. Those names are pinned in Task 3's Interfaces block; do not rename them mid-plan.
 - Tasks 1, 2, and 11 are backend/infra and can be reviewed independently of the Angular work.
-- `.venv/bin/pytest` is the backend runner; `cd web && npm test -- --watch=false --browsers=ChromeHeadless` is the frontend runner. The backend suite must never require npm.
+- `.venv/bin/pytest` is the backend runner; `cd web && npm test -- --watch=false` is the frontend runner. The backend suite must never require npm. The frontend runner is Vitest under jsdom (Angular CLI 22's default `test` builder); it needs no browser, so `--browsers=` must not be passed. See ruling R4.
 - After the final task, run `graphify update .` to refresh the knowledge graph, per the project instructions in `CLAUDE.md`.
