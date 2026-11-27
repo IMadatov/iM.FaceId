@@ -153,6 +153,12 @@ describe('CameraService', () => {
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
+  // Pins the 640 px cap that Review Focus item 2 of the plan depends on:
+  // the cap is the only mechanism keeping a 4K webcam frame inside the
+  // server's payload limit. Asserts on the recorded canvas dimensions,
+  // which is real evidence under jsdom — a sibling test that claimed to
+  // check the encoded size was deleted in the final review fix wave
+  // because jsdom's toDataURL is a stub and it could not fail.
   it('downscales a captured frame so its longest side is at most 640', async () => {
     setSecureContext(true);
     stubVideoDimensions(3840, 2160);
@@ -170,6 +176,8 @@ describe('CameraService', () => {
     expect(sizes).toEqual([{ width: 640, height: 360 }]);
   });
 
+  // The other half of the Review Focus item 2 cap: it is a cap, not a
+  // resize, so a small source must pass through untouched.
   it('leaves an already-small frame alone rather than upscaling', async () => {
     setSecureContext(true);
     stubVideoDimensions(320, 240);
@@ -185,25 +193,6 @@ describe('CameraService', () => {
     service.captureFrame();
 
     expect(sizes).toEqual([{ width: 320, height: 240 }]);
-  });
-
-  it('produces a data URL under 5 MB decoded for a 4K source', async () => {
-    setSecureContext(true);
-    stubVideoDimensions(3840, 2160);
-    const stream = fakeStream([fakeTrack()]);
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
-    });
-
-    await service.start();
-    const dataUrl = service.captureFrame();
-
-    expect(dataUrl.startsWith('data:image/jpeg;base64,')).toBe(true);
-    const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    // Decoded size is ~3/4 of the base64 string length.
-    const decodedBytes = Math.ceil((base64.length * 3) / 4);
-    expect(decodedBytes).toBeLessThan(5_000_000);
   });
 
   it('captures successive frames at identical dimensions from one started track', async () => {
@@ -232,22 +221,6 @@ describe('CameraService', () => {
     expect(sizes[0]).toEqual({ width: 360, height: 640 });
   });
 
-  it('exposes the active track after start()', async () => {
-    setSecureContext(true);
-    stubVideoDimensions(640, 480);
-    const track = fakeTrack();
-    const stream = fakeStream([track]);
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
-    });
-
-    expect(service.track).toBeNull();
-    await service.start();
-
-    expect(service.track).toBe(track);
-  });
-
   it('stop() releases every track', async () => {
     setSecureContext(true);
     stubVideoDimensions(640, 480);
@@ -264,7 +237,6 @@ describe('CameraService', () => {
 
     expect(trackA.stop).toHaveBeenCalledTimes(1);
     expect(trackB.stop).toHaveBeenCalledTimes(1);
-    expect(service.track).toBeNull();
   });
 
   it('is safe to stop() when never started', () => {
@@ -306,7 +278,6 @@ describe('CameraService', () => {
     await service.start();
 
     expect(trackA.stop).toHaveBeenCalledTimes(1);
-    expect(service.track).toBe(trackB);
 
     service.stop();
     expect(trackB.stop).toHaveBeenCalledTimes(1);
@@ -357,6 +328,5 @@ describe('CameraService', () => {
 
     // The camera must not be left held open by a start() that failed.
     expect(track.stop).toHaveBeenCalledTimes(1);
-    expect(service.track).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable } from '@angular/core';
 
 const MAX_CAPTURE_SIDE = 640;
 
@@ -66,12 +66,6 @@ export class CameraService {
     return video;
   }
 
-  private readonly trackSignal = signal<MediaStreamTrack | null>(null);
-
-  get track(): MediaStreamTrack | null {
-    return this.trackSignal();
-  }
-
   isSecureContext(): boolean {
     return window.isSecureContext;
   }
@@ -99,7 +93,6 @@ export class CameraService {
 
     const stream = await navigator.mediaDevices.getUserMedia({ video: true });
     this.stream = stream;
-    this.trackSignal.set(stream.getVideoTracks()[0] ?? null);
 
     this.video.srcObject = stream;
     await this.video.play();
@@ -150,7 +143,6 @@ export class CameraService {
   stop(): void {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
-    this.trackSignal.set(null);
     this.video.srcObject = null;
   }
 
