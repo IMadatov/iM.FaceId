@@ -701,6 +701,81 @@ function listGroups(opts = {}):
 
 ---
 
+## `/v2` Endpoints — Gender Classification
+
+The `/v2/faces` and `/v2/faces/check` endpoints behave identically to their `/v1` counterparts but add a gender probability field to the response.
+
+### Gender probability: `is_male_gender_procent`
+
+This field contains a probability that the detected face is male, expressed as a **fraction from 0.0 to 1.0** (not 0 to 100, despite the name).
+
+- `0.0` means very likely female
+- `0.5` means equally likely male or female
+- `1.0` means very likely male
+- `0.7` means approximately 70% likely male
+
+**Important:** This service returns a probability only. It applies **no threshold** and assigns **no label** — your system decides whether to treat a probability as male, female, or uncertain.
+
+### Request body
+
+Identical to `/v1`:
+
+```json
+{
+  "image_base64": "<base64>",
+  "liveness": false,
+  "blur_min_variance": null,
+  "brightness_min": null,
+  "brightness_max": null,
+  "min_side_px": null,
+  "liveness_threshold": null
+}
+```
+
+### `/v2/faces` — Enroll with gender
+
+**Response 201**
+
+```json
+{
+  "face_id": "550e8400-e29b-41d4-a716-446655440000",
+  "liveness_score": null,
+  "is_male_gender_procent": 0.73
+}
+```
+
+Identical to `/v1/faces` except `is_male_gender_procent` is always present.
+
+**503** — gender model not installed. Run `python scripts/download_gender_model.py`.
+
+### `/v2/faces/check` — Preflight check with gender
+
+Same image gates as enroll. Does **not** store a face.
+
+**Response 200**
+
+```json
+{
+  "ok": true,
+  "liveness_score": null,
+  "is_male_gender_procent": 0.73
+}
+```
+
+**503** — gender model not installed.
+
+### Quality gating
+
+The `/v2` endpoints mirror `/v1`'s gating exactly: quality checks run only when `liveness: true`. **A default `/v2/faces/check` request skips blur, brightness, and size checks** and will return a confident probability for a 40-pixel motion-blurred face.
+
+This is intentional: `/v2` is a strict superset of `/v1`'s response, not a stricter API. Callers who want a trustworthy gender probability should send `liveness: true`, which turns on quality gates as it does on `/v1`.
+
+### Stability
+
+`/v1` is completely unchanged: its latency, behavior, and response format are unaffected. The two versions coexist indefinitely; `/v1` is not deprecated.
+
+---
+
 ## Server defaults (reference)
 
 Clients may override per request; these are typical env defaults:
