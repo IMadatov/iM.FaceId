@@ -14,6 +14,7 @@ def test_dockerfile_bakes_models_and_runs_uvicorn():
     assert "MODEL_DIR=/app/models" in text
     assert "scripts/download_models.py" in text
     assert "scripts/download_liveness_model.py" in text
+    assert "scripts/download_gender_model.py" in text
     assert "uvicorn" in text
     assert "0.0.0.0" in text
     assert "8000" in text
@@ -41,6 +42,9 @@ def test_compose_api_and_qdrant_limits_and_env():
     assert "MODEL_DIR=/app/models" in text or "MODEL_DIR: /app/models" in text
     assert "LIVENESS_MODEL_PATH=/app/models/liveness/minifasnet_v2.onnx" in text or (
         "LIVENESS_MODEL_PATH: /app/models/liveness/minifasnet_v2.onnx" in text
+    )
+    assert "GENDER_MODEL_PATH=/app/models/gender/genderage.onnx" in text or (
+        "GENDER_MODEL_PATH: /app/models/gender/genderage.onnx" in text
     )
     assert "condition: service_healthy" in text
     assert "127.0.0.1:6333:6333" in text

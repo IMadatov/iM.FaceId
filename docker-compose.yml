@@ -34,6 +34,7 @@ services:
       QDRANT_COLLECTION: faces
       MODEL_DIR: /app/models
       LIVENESS_MODEL_PATH: /app/models/liveness/minifasnet_v2.onnx
+      GENDER_MODEL_PATH: /app/models/gender/genderage.onnx
       FACE_DEVICE: ${FACE_DEVICE:-auto}
       WEB_UI_ENABLED: ${WEB_UI_ENABLED:-false}
     depends_on:
@@ -57,6 +58,7 @@ services:
       QDRANT_COLLECTION: faces
       MODEL_DIR: /app/models
       LIVENESS_MODEL_PATH: /app/models/liveness/minifasnet_v2.onnx
+      GENDER_MODEL_PATH: /app/models/gender/genderage.onnx
       FACE_DEVICE: ${FACE_DEVICE:-auto}
       WEB_UI_ENABLED: ${WEB_UI_ENABLED:-false}
     depends_on:

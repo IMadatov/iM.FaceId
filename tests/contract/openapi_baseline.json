@@ -253,6 +253,35 @@
         "title": "ChallengeStep",
         "type": "object"
       },
+      "CheckGenderResponse": {
+        "properties": {
+          "is_male_gender_procent": {
+            "title": "Is Male Gender Procent",
+            "type": "number"
+          },
+          "liveness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveness Score"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_male_gender_procent"
+        ],
+        "title": "CheckGenderResponse",
+        "type": "object"
+      },
       "CheckResponse": {
         "properties": {
           "liveness_score": {
@@ -389,6 +418,35 @@
           "size"
         ],
         "title": "FaceGroup",
+        "type": "object"
+      },
+      "FaceIdGenderResponse": {
+        "properties": {
+          "face_id": {
+            "title": "Face Id",
+            "type": "string"
+          },
+          "is_male_gender_procent": {
+            "title": "Is Male Gender Procent",
+            "type": "number"
+          },
+          "liveness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveness Score"
+          }
+        },
+        "required": [
+          "face_id",
+          "is_male_gender_procent"
+        ],
+        "title": "FaceIdGenderResponse",
         "type": "object"
       },
       "FaceIdResponse": {
@@ -2028,6 +2086,84 @@
           }
         },
         "summary": "Stats"
+      }
+    },
+    "/v2/faces": {
+      "post": {
+        "description": "Enroll a face and return its male probability.",
+        "operationId": "enroll_face_v2_v2_faces_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceIdGenderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enroll Face V2"
+      }
+    },
+    "/v2/faces/check": {
+      "post": {
+        "description": "Preflight: same gates as enroll, no store write, plus gender probability.",
+        "operationId": "check_face_v2_v2_faces_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckGenderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Face V2"
       }
     }
   }
