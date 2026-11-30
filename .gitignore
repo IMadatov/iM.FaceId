@@ -12,3 +12,6 @@ models/
 .superpowers/
 web/node_modules/
 web/dist/
+
+# Session worktrees (host-managed, never part of the repo)
+.claude/worktrees/
