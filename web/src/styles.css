@@ -1,1 +1,60 @@
-/* You can add global styles to this file, and also import other style files */
+@import "tailwindcss";
+
+@theme {
+  --color-ground: #0f141a;
+  --color-surface: #1a222b;
+  --color-input: #070b0f;
+  --color-border: #243040;
+  --color-border-subtle: #1e2832;
+  --color-accent: #3ddc97;
+  --color-accent-ink: #07140e;
+  --color-text: #e6edf3;
+  --color-text-muted: #9fb0c3;
+  --color-text-dim: #7d8da0;
+  --color-text-faint: #4a5866;
+  --color-danger: #e5484d;
+  --color-danger-text: #ff8f7a;
+  --color-danger-surface: #1b1113;
+}
+
+body {
+  @apply bg-ground text-text;
+}
+
+@layer components {
+  .btn {
+    @apply px-4 py-2 rounded font-medium transition-colors;
+  }
+
+  .btn-primary {
+    @apply bg-accent text-accent-ink hover:shadow-md;
+  }
+
+  .btn-ghost {
+    @apply bg-transparent text-text hover:bg-surface;
+  }
+
+  .card {
+    @apply bg-surface border border-border rounded-lg p-4;
+  }
+
+  .field {
+    @apply flex flex-col gap-2;
+  }
+
+  .field-input {
+    @apply bg-input border border-border rounded px-3 py-2 text-text placeholder-text-faint;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm bg-surface text-text-muted;
+  }
+
+  .result-block {
+    @apply bg-surface border border-border rounded-lg p-4 text-text;
+  }
+
+  .error-block {
+    @apply bg-danger-surface border-l-4 border-danger rounded-lg p-4 text-danger-text;
+  }
+}
