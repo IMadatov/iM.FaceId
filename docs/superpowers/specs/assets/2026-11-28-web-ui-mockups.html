@@ -1,0 +1,173 @@
+<h2>Three directions for the Liveness screen</h2>
+<p class="subtitle">Same screen you screenshotted, three ways. Each differs in <strong>layout</strong> (where the camera and controls live) and <strong>skin</strong> (colour, density, type). Click the one that feels right — or tell me what to mix.</p>
+
+<style>
+  .mk { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; border-radius: 10px; overflow: hidden; }
+  .mk * { box-sizing: border-box; }
+  .mk-row { display: flex; gap: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .thumb { border-radius: 6px; position: relative; overflow: hidden; display: flex; align-items: flex-end; }
+  .thumb span { font-size: 9px; padding: 2px 4px; font-weight: 600; }
+  .face { background: linear-gradient(160deg,#6b7a8f 0%,#45535f 60%,#2d3741 100%); }
+  .opt-wrap { border: 2px solid transparent; border-radius: 14px; padding: 10px; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .opt-wrap:hover { transform: translateY(-2px); }
+  .opt-wrap.selected { border-color: #4c8dff; }
+  .opt-title { font-size: 14px; font-weight: 700; margin: 2px 0 10px 4px; display: flex; align-items: center; gap: 10px; }
+  .opt-title em { font-style: normal; font-weight: 400; opacity: .7; font-size: 12px; }
+  .badge-letter { background:#4c8dff; color:#fff; width:22px; height:22px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
+</style>
+
+<!-- ================= A : DARK OPS CONSOLE ================= -->
+<div class="opt-wrap" data-choice="a" onclick="toggleSelect(this)">
+  <div class="opt-title"><span class="badge-letter">A</span> Dark ops console <em>— dense, two-column, built for someone watching a service</em></div>
+  <div class="mk" style="background:#0f141a; color:#e6edf3; border:1px solid #222c36;">
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #1e2832;">
+      <div style="display:flex; align-items:center; gap:18px;">
+        <strong style="font-size:13px; letter-spacing:.3px;">iM.FaceId</strong>
+        <span style="font-size:12px; color:#7d8da0;">Diagnostics · Faces · Matching</span>
+        <span style="font-size:12px; color:#3ddc97; border-bottom:2px solid #3ddc97; padding-bottom:9px;">Liveness</span>
+        <span style="font-size:12px; color:#7d8da0;">Challenge · Groups</span>
+      </div>
+      <span class="pill" style="background:#102a1f; color:#3ddc97; border:1px solid #1d4435;">
+        <span class="dot" style="background:#3ddc97; box-shadow:0 0 6px #3ddc97;"></span> healthy · 1.2 s
+      </span>
+    </div>
+    <div class="mk-row" style="padding:16px;">
+      <div style="flex:0 0 46%;">
+        <div style="font-size:10px; letter-spacing:1px; color:#7d8da0; text-transform:uppercase; margin-bottom:8px;">Capture</div>
+        <div style="aspect-ratio:4/3; background:#000; border:1px solid #243040; border-radius:8px; position:relative; display:flex; align-items:center; justify-content:center;">
+          <div style="position:absolute; inset:0; background:linear-gradient(160deg,#50606f,#1b232b);"></div>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute; inset:0; width:100%; height:100%;"><ellipse cx="50" cy="50" rx="26" ry="35" fill="none" stroke="#3ddc97" stroke-width="1.2" stroke-dasharray="4 3"/></svg>
+          <div style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.72); padding:5px 12px; border-radius:6px; font-size:11px; color:#3ddc97; white-space:nowrap;">Turn your head to the right</div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <div style="flex:1; background:#3ddc97; color:#07140e; text-align:center; padding:8px; border-radius:6px; font-size:12px; font-weight:700;">⦿ Capture frame 3 / 5</div>
+          <div style="background:#1a222b; border:1px solid #2c3845; color:#9fb0c3; padding:8px 12px; border-radius:6px; font-size:12px;">Stop</div>
+        </div>
+        <div style="display:flex; gap:7px; margin-top:12px;">
+          <div class="thumb face" style="width:52px; height:40px;"><span style="background:rgba(0,0,0,.6); color:#3ddc97;">1 ✓</span></div>
+          <div class="thumb face" style="width:52px; height:40px;"><span style="background:rgba(0,0,0,.6); color:#3ddc97;">2 ✓</span></div>
+          <div style="width:52px; height:40px; border:1px dashed #3a4654; border-radius:6px;"></div>
+          <div style="width:52px; height:40px; border:1px dashed #2c3845; border-radius:6px;"></div>
+          <div style="width:52px; height:40px; border:1px dashed #2c3845; border-radius:6px;"></div>
+        </div>
+      </div>
+      <div style="flex:1;">
+        <div style="font-size:10px; letter-spacing:1px; color:#7d8da0; text-transform:uppercase; margin-bottom:8px;">Thresholds <span style="color:#4a5866; text-transform:none; letter-spacing:0;">— blank = server default</span></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <label style="font-size:11px; color:#9fb0c3;">blur_min_variance<div style="background:#070b0f; border:1px solid #243040; border-radius:5px; padding:6px 8px; color:#4a5866; margin-top:3px;">40</div></label>
+          <label style="font-size:11px; color:#9fb0c3;">liveness_threshold<div style="background:#070b0f; border:1px solid #243040; border-radius:5px; padding:6px 8px; color:#4a5866; margin-top:3px;">0.4</div></label>
+          <label style="font-size:11px; color:#9fb0c3;">min_view_change<div style="background:#070b0f; border:1px solid #c0493d; border-radius:5px; padding:6px 8px; color:#e6edf3; margin-top:3px;">2</div><span style="color:#ff8f7a; font-size:10px;">⚠ 80× the default (0.025)</span></label>
+          <label style="font-size:11px; color:#9fb0c3;">min_planarity<div style="background:#070b0f; border:1px solid #243040; border-radius:5px; padding:6px 8px; color:#4a5866; margin-top:3px;">0.5</div></label>
+        </div>
+        <div style="background:#3ddc97; color:#07140e; text-align:center; padding:9px; border-radius:6px; font-size:12px; font-weight:700; margin-top:12px;">Check liveness</div>
+        <div style="margin-top:12px; background:#1b1113; border:1px solid #4a2328; border-left:3px solid #e5484d; border-radius:6px; padding:10px 12px;">
+          <div style="font-size:11px; font-weight:700; color:#ff8f7a;">HTTP 422 · not enough head movement</div>
+          <div style="font-size:11px; color:#c9b3b3; margin-top:4px;">view change 0.1152 &lt; 2.0000 — your threshold is far above the 0.025 default.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= B : LIGHT PRODUCT ================= -->
+<div class="opt-wrap" data-choice="b" onclick="toggleSelect(this)" style="margin-top:26px;">
+  <div class="opt-title"><span class="badge-letter" style="background:#2563eb;">B</span> Light product <em>— roomy cards, stepper, advanced settings tucked away</em></div>
+  <div class="mk" style="background:#f4f6fa; color:#111827; border:1px solid #dfe4ec;">
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:#fff; border-bottom:1px solid #e6eaf1;">
+      <div style="display:flex; align-items:center; gap:20px;">
+        <strong style="font-size:14px;">iM.FaceId</strong>
+        <span style="font-size:13px; color:#6b7280;">Diagnostics · Faces · Matching</span>
+        <span style="font-size:13px; color:#2563eb; font-weight:600;">Liveness</span>
+        <span style="font-size:13px; color:#6b7280;">Challenge · Groups</span>
+      </div>
+      <span class="pill" style="background:#e9f8f0; color:#07794b; border:1px solid #bfe9d5;"><span class="dot" style="background:#10b981;"></span> API healthy</span>
+    </div>
+    <div style="padding:18px;">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:7px;"><div style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;">✓</div><span style="font-size:12px;color:#374151;">Straight</span></div>
+        <div style="flex:0 0 26px; height:2px; background:#10b981;"></div>
+        <div style="display:flex; align-items:center; gap:7px;"><div style="width:22px;height:22px;border-radius:50%;background:#2563eb;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;">2</div><span style="font-size:12px;color:#111827;font-weight:600;">Turn right</span></div>
+        <div style="flex:0 0 26px; height:2px; background:#dfe4ec;"></div>
+        <div style="display:flex; align-items:center; gap:7px;"><div style="width:22px;height:22px;border-radius:50%;background:#e6eaf1;color:#9ca3af;font-size:11px;display:flex;align-items:center;justify-content:center;">3</div><span style="font-size:12px;color:#9ca3af;">Turn left</span></div>
+      </div>
+      <div class="mk-row">
+        <div style="flex:0 0 52%; background:#fff; border:1px solid #e6eaf1; border-radius:12px; padding:14px; box-shadow:0 1px 3px rgba(16,24,40,.05);">
+          <div style="aspect-ratio:4/3; border-radius:10px; position:relative; overflow:hidden; background:linear-gradient(160deg,#8fa3b8,#4a5967);">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute; inset:0; width:100%; height:100%;"><ellipse cx="50" cy="50" rx="26" ry="35" fill="none" stroke="#fff" stroke-width="1.4" opacity=".85"/></svg>
+            <div style="position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(17,24,39,.78); color:#fff; padding:6px 14px; border-radius:999px; font-size:12px; white-space:nowrap;">Turn your head to the right</div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin-top:14px;">
+            <div style="font-size:12px; color:#6b7280;">Stop</div>
+            <div style="width:52px; height:52px; border-radius:50%; background:#2563eb; border:4px solid #c7dafe; display:flex; align-items:center; justify-content:center;"><div style="width:20px;height:20px;border-radius:50%;background:#fff;"></div></div>
+            <div style="font-size:12px; color:#6b7280;">Retake</div>
+          </div>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; gap:12px;">
+          <div style="background:#fff; border:1px solid #e6eaf1; border-radius:12px; padding:14px;">
+            <div style="font-size:12px; font-weight:700; margin-bottom:10px;">Captured frames <span style="color:#9ca3af; font-weight:400;">2 of 2–5</span></div>
+            <div style="display:flex; gap:9px;">
+              <div class="thumb face" style="width:60px; height:46px;"><span style="background:rgba(255,255,255,.9); color:#111827;">1</span></div>
+              <div class="thumb face" style="width:60px; height:46px;"><span style="background:rgba(255,255,255,.9); color:#111827;">2</span></div>
+              <div style="width:60px;height:46px;border:1.5px dashed #cfd6e2;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#b6bfcd;font-size:18px;">+</div>
+            </div>
+          </div>
+          <div style="background:#fff; border:1px solid #e6eaf1; border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:12px; color:#374151;">⚙ Advanced thresholds</span><span style="font-size:12px; color:#9ca3af;">1 changed ⌄</span>
+          </div>
+          <div style="background:#2563eb; color:#fff; text-align:center; padding:11px; border-radius:10px; font-size:13px; font-weight:600;">Check liveness</div>
+          <div style="background:#fff5f5; border:1px solid #fbd5d5; border-radius:10px; padding:12px;">
+            <div style="font-size:12px; font-weight:700; color:#b42318;">Not enough head movement</div>
+            <div style="font-size:12px; color:#7a271a; margin-top:4px; line-height:1.45;">Measured 0.1152, needed 2.0000. That threshold is 80× the default — <u>reset to 0.025</u>?</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= C : FOCUSED STAGE ================= -->
+<div class="opt-wrap" data-choice="c" onclick="toggleSelect(this)" style="margin-top:26px;">
+  <div class="opt-title"><span class="badge-letter" style="background:#7c3aed;">C</span> Focused stage <em>— camera is the page; settings and results slide in over it</em></div>
+  <div class="mk" style="background:#15131c; color:#ece9f5; border:1px solid #2a2536;">
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:9px 16px;">
+      <div style="display:flex; align-items:center; gap:14px;">
+        <strong style="font-size:13px;">iM.FaceId</strong>
+        <span style="font-size:12px; color:#8a82a6;">⌘K to switch panel</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="pill" style="background:#1e2a22; color:#5ee9a4; border:1px solid #2d4a3a;"><span class="dot" style="background:#5ee9a4;"></span> healthy</span>
+        <span style="font-size:12px; color:#8a82a6;">⚙</span>
+      </div>
+    </div>
+    <div style="position:relative; aspect-ratio:21/8; background:linear-gradient(160deg,#6a5f86,#241f30); display:flex; align-items:center; justify-content:center;">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" style="position:absolute; inset:0; width:100%; height:100%;"><ellipse cx="50" cy="50" rx="11" ry="30" fill="none" stroke="#a78bfa" stroke-width="0.8"/></svg>
+      <div style="position:absolute; top:18px; left:50%; transform:translateX(-50%); font-size:15px; font-weight:600; text-shadow:0 2px 10px rgba(0,0,0,.6);">Turn your head to the right</div>
+      <div style="position:absolute; left:16px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:7px;">
+        <div class="thumb face" style="width:46px; height:36px;"><span style="background:rgba(0,0,0,.65); color:#5ee9a4;">1</span></div>
+        <div class="thumb face" style="width:46px; height:36px;"><span style="background:rgba(0,0,0,.65); color:#5ee9a4;">2</span></div>
+        <div style="width:46px;height:36px;border:1px dashed #4d4463;border-radius:6px;"></div>
+      </div>
+      <div style="position:absolute; right:16px; top:16px; width:220px; background:rgba(21,19,28,.9); border:1px solid #352e47; border-radius:10px; padding:12px;">
+        <div style="font-size:11px; color:#a78bfa; font-weight:700; margin-bottom:8px;">THRESHOLDS</div>
+        <div style="display:flex; justify-content:space-between; font-size:11px; color:#b8b0cc; padding:3px 0;">liveness_threshold <span style="color:#6b6382;">0.4 default</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:11px; color:#b8b0cc; padding:3px 0;">min_view_change <span style="color:#ff9b8a;">2 ⚠</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:11px; color:#b8b0cc; padding:3px 0;">min_planarity <span style="color:#6b6382;">0.5 default</span></div>
+      </div>
+      <div style="position:absolute; bottom:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:18px;">
+        <div style="font-size:12px; color:#b8b0cc;">Stop</div>
+        <div style="width:54px; height:54px; border-radius:50%; background:#fff; border:3px solid rgba(255,255,255,.35); box-shadow:0 4px 20px rgba(0,0,0,.5);"></div>
+        <div style="font-size:12px; color:#b8b0cc;">2 / 5</div>
+      </div>
+    </div>
+    <div style="padding:12px 16px; display:flex; align-items:center; gap:12px; border-top:1px solid #2a2536;">
+      <div style="background:#7c3aed; color:#fff; padding:9px 20px; border-radius:8px; font-size:12px; font-weight:600;">Check liveness</div>
+      <div style="flex:1; background:#241419; border-left:3px solid #e5484d; border-radius:6px; padding:8px 12px; font-size:11px; color:#f0b4ae;">
+        <strong style="color:#ff9b8a;">422</strong> not enough head movement — 0.1152 &lt; 2.0000 · threshold is 80× default
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:28px;">All three show the same four things the current page is missing: a <strong>health badge</strong> in the header, <strong>thumbnails of the photos you actually took</strong>, a <strong>real shutter control</strong>, and an <strong>error that tells you what to do about it</strong>.</p>
