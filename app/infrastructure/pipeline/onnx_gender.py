@@ -69,7 +69,14 @@ class OnnxGenderScorer:
         input_cfg = self._session.get_inputs()[0]
         input_shape = tuple(input_cfg.shape)
         expected = (1, 3, _INPUT_SIZE, _INPUT_SIZE)
-        if input_shape != expected:
+        # Channel and spatial dims must match exactly — a wrong model file has
+        # to fail here rather than return plausible numbers forever. The batch
+        # dim is only enforced when it is a concrete int: onnxruntime reports a
+        # dynamic batch as a symbolic str (e.g. 'batch', 'None'), which a
+        # correctly exported genderage.onnx legitimately has, and upstream
+        # attribute.py reads only input_shape[2:4] for the same reason.
+        batch_ok = not isinstance(input_shape[0], int) or input_shape[0] == 1
+        if input_shape[1:] != expected[1:] or not batch_ok:
             raise ValueError(
                 f"gender model input shape {input_shape} != expected {expected}"
             )
