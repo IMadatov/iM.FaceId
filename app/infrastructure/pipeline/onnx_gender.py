@@ -2,8 +2,9 @@
 
 Mirrors upstream ``insightface/model_zoo/attribute.py`` preprocessing
 exactly (crop via ``face_align.transform``, then ``cv2.dnn.blobFromImage``
-with mean/std 127.5/128.0), but exposes the raw softmax probability
-instead of upstream's ``argmax``-only ``Attribute.get()``.
+with the mean/std upstream *derives from the graph*), but exposes the raw
+softmax probability instead of upstream's ``argmax``-only
+``Attribute.get()``.
 """
 
 from __future__ import annotations
@@ -22,6 +23,41 @@ logger = logging.getLogger(__name__)
 
 _INPUT_SIZE = 96
 _MALE_INDEX = 1
+
+
+def _derive_input_norm(model_path: str) -> tuple[float, float]:
+    """(mean, std) for the blob, derived exactly as upstream ``Attribute`` does.
+
+    This is not a style choice — it is load-bearing. The ``genderage.onnx``
+    shipped in InsightFace's ``buffalo_l`` pack is an **mxnet export** whose
+    first two graph nodes are ``_minusscalar0`` (Sub) and ``_mulscalar0``
+    (Mul): the 127.5/128.0 normalisation is already baked into the graph, so
+    upstream feeds it raw 0-255 pixels (mean 0.0, std 1.0). Applying
+    127.5/128.0 in the blob as well normalises twice, which does not crash
+    and does not look wrong — it just squashes every logit pair toward each
+    other, collapsing P(male) into a narrow band near 0.4 and silently
+    labelling almost everyone female.
+
+    Other exports have no such nodes and genuinely need 127.5/128.0, so the
+    branch is kept rather than hardcoding the buffalo_l answer: callers can
+    repoint ``gender_model_path`` / ``GENDER_MODEL_URL`` at either flavour.
+    """
+    import onnx
+
+    graph = onnx.load(model_path).graph
+    find_sub = False
+    find_mul = False
+    for nid, node in enumerate(graph.node[:8]):
+        if node.name.startswith("Sub") or node.name.startswith("_minus"):
+            find_sub = True
+        if node.name.startswith("Mul") or node.name.startswith("_mul"):
+            find_mul = True
+        if nid < 3 and node.name == "bn_data":
+            find_sub = True
+            find_mul = True
+    if find_sub and find_mul:
+        return 0.0, 1.0
+    return 127.5, 128.0
 
 
 def male_probability(pred: np.ndarray) -> float:
@@ -49,7 +85,9 @@ class OnnxGenderScorer:
     Preprocessing matches upstream ``Attribute.get()``: crop via an affine
     similarity transform centred on the bbox (whole frame when ``bbox`` is
     ``None``), scaled so ``max(w, h) * 1.5`` maps to the 96px input size,
-    then ``cv2.dnn.blobFromImage`` with mean 127.5 and std 128.0, BGR→RGB.
+    then ``cv2.dnn.blobFromImage`` BGR→RGB with the mean/std that
+    :func:`_derive_input_norm` reads off the graph (0.0/1.0 for the
+    mxnet-exported buffalo_l ``genderage.onnx``, 127.5/128.0 otherwise).
     """
 
     def __init__(
@@ -81,6 +119,7 @@ class OnnxGenderScorer:
                 f"gender model input shape {input_shape} != expected {expected}"
             )
         self._input_name = input_cfg.name
+        self._input_mean, self._input_std = _derive_input_norm(str(path))
         self._ready = True
 
     def ready(self) -> bool:
@@ -103,9 +142,9 @@ class OnnxGenderScorer:
         aimg, _ = face_align.transform(image_bgr, center, _INPUT_SIZE, scale, 0)
         blob = cv2.dnn.blobFromImage(
             aimg,
-            1.0 / 128.0,
+            1.0 / self._input_std,
             (_INPUT_SIZE, _INPUT_SIZE),
-            (127.5, 127.5, 127.5),
+            (self._input_mean,) * 3,
             swapRB=True,
         )
         return blob

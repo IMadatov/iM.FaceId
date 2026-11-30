@@ -87,6 +87,21 @@ Optional liveness / anti-spoof model (MiniFASNet-V2 ONNX):
 python scripts/download_liveness_model.py
 ```
 
+Optional gender model (InsightFace `genderage.onnx`) — the `/v2` face endpoints
+return `503` without it:
+
+```bash
+python scripts/download_gender_model.py
+```
+
+This pulls the official `buffalo_l` pack from InsightFace's own GitHub release,
+extracts only `genderage.onnx` into `./models/gender/`, and discards the rest.
+It is a ~288 MB download for a 1.3 MB file, traded deliberately for upstream
+provenance; the extracted file is verified against a pinned SHA-256 and the
+script exits non-zero naming both digests if it does not match. Re-running with
+a valid file present verifies it and exits without re-downloading.
+`GENDER_MODEL_URL` overrides the source.
+
 InsightFace writes weights under `MODEL_DIR` (default `./models`). The library typically stores the pack at `<MODEL_DIR>/models/buffalo_sc` — set `MODEL_DIR` before running the script if you want a different location. Liveness defaults to `./models/liveness/minifasnet_v2.onnx`.
 
 Run the API on the host:
@@ -211,6 +226,7 @@ liveness flow.
 | `FACE_LIST_MAX_LIMIT` | Max page size for face id listing | `1000` |
 | `MODEL_DIR` | ONNX / InsightFace weights directory | `./models` (Compose image: `/app/models`) |
 | `LIVENESS_MODEL_PATH` | MiniFASNet-V2 ONNX path | `./models/liveness/minifasnet_v2.onnx` (Compose: `/app/models/liveness/minifasnet_v2.onnx`) |
+| `GENDER_MODEL_PATH` | InsightFace `genderage.onnx` path (`/v2` endpoints return `503` if missing) | `./models/gender/genderage.onnx` (Compose: `/app/models/gender/genderage.onnx`) |
 | `LIVENESS_THRESHOLD` | Default min live-class probability (JSON `liveness_threshold` overrides) | `0.50` |
 | `LIVENESS_CROP_SCALE` | Face crop expansion for MiniFASNet | `2.7` |
 | `FACE_BLUR_MIN_VARIANCE` | Default min Laplacian variance (`liveness=true`); JSON override; `0` disables | `50` |
@@ -237,3 +253,11 @@ pytest tests/ -v -k "not insightface_smoke"
 ```
 
 Set `RUN_INSIGHTFACE_SMOKE=1` to include the optional InsightFace integration smoke test (requires downloaded models).
+
+Set `RUN_GENDER_SMOKE=1` to include the gender oracle smoke test, which checks
+our `P(male)` against upstream InsightFace's own answer on the same weights and
+faces (requires `scripts/download_gender_model.py` to have run):
+
+```bash
+RUN_GENDER_SMOKE=1 pytest tests/test_gender_smoke.py -v
+```
