@@ -3,7 +3,7 @@ import base64
 import pytest
 
 from app.pipeline.fake import FakeFacePipeline
-from app.pipeline.fake_gender import FakeGenderScorer
+from app.pipeline.fake_gender import FakeGenderScorer, UnavailableGenderScorer
 from app.main import create_app
 from app.store.memory import MemoryFaceStore
 from fastapi.testclient import TestClient
@@ -48,6 +48,65 @@ def test_probability_is_a_fraction_not_a_percent():
     client.app.state.gender = FakeGenderScorer(probability=0.73)
     r = client.post("/v2/faces", json={"image_base64": _b64(_img_bytes())})
     assert 0.0 <= r.json()["is_male_gender_procent"] <= 1.0
+
+
+def test_v2_update_returns_probability_and_rebinds_the_embedding():
+    client = _client()
+    client.app.state.gender = FakeGenderScorer(probability=0.64)
+    face_id = client.post(
+        "/v2/faces", json={"image_base64": _b64(_img_bytes())}
+    ).json()["face_id"]
+
+    r = client.put(
+        f"/v2/faces/{face_id}", json={"image_base64": _b64(_img_bytes(120))}
+    )
+    assert r.status_code == 200
+    assert r.json() == {"face_id": face_id, "updated": True, "liveness_score": None,
+                        "is_male_gender_procent": pytest.approx(0.64)}
+    # An update must rebind, never enroll a second face.
+    assert client.get("/v1/faces/count").json()["count"] == 1
+
+
+def test_v2_update_unknown_face_is_404_and_does_not_enroll():
+    # The dangerous failure is upsert-on-missing: a PUT to a typo'd id would
+    # silently create a face the caller never asked to enroll.
+    client = _client()
+    client.app.state.gender = FakeGenderScorer()
+    r = client.put(
+        "/v2/faces/no-such-id", json={"image_base64": _b64(_img_bytes())}
+    )
+    assert r.status_code == 404
+    assert client.get("/v1/faces/count").json()["count"] == 0
+
+
+def test_v2_update_503_when_gender_model_missing_and_embedding_untouched():
+    # _ensure_gender_ready runs before the upsert, so a modelless deployment
+    # must not half-apply the update.
+    client = _client()
+    client.app.state.gender = FakeGenderScorer()
+    face_id = client.post(
+        "/v2/faces", json={"image_base64": _b64(_img_bytes())}
+    ).json()["face_id"]
+
+    client.app.state.gender = UnavailableGenderScorer()
+    r = client.put(
+        f"/v2/faces/{face_id}", json={"image_base64": _b64(_img_bytes(120))}
+    )
+    assert r.status_code == 503
+    assert client.get(f"/v1/faces/{face_id}").status_code == 200
+
+
+def test_v1_update_response_has_no_gender_field():
+    client = _client()
+    client.app.state.gender = FakeGenderScorer()
+    face_id = client.post(
+        "/v1/faces", json={"image_base64": _b64(_img_bytes())}
+    ).json()["face_id"]
+    r = client.put(
+        f"/v1/faces/{face_id}", json={"image_base64": _b64(_img_bytes(120))}
+    )
+    assert r.status_code == 200
+    assert "is_male_gender_procent" not in r.json()
 
 
 @pytest.mark.parametrize("path", ["/v2/faces", "/v2/faces/check"])
@@ -98,6 +157,28 @@ def test_v2_request_body_rejects_unknown_fields():
     r = client.post("/v2/faces", json={
         "image_base64": _b64(_img_bytes()), "gender": True})
     assert r.status_code == 422
+
+
+def test_v2_update_rejects_what_v1_rejects():
+    client = _client()
+    client.app.state.gender = FakeGenderScorer()
+    face_id = client.post(
+        "/v2/faces", json={"image_base64": _b64(_img_bytes())}
+    ).json()["face_id"]
+    path = f"/v2/faces/{face_id}"
+
+    assert client.put(
+        path, json={"image_base64": _b64(_img_bytes(0))}
+    ).status_code == 422
+    assert client.put(
+        path, json={"image_base64": _b64(b"not-an-image")}
+    ).status_code == 400
+    assert client.put(
+        path, json={"image_base64": _b64(_img_bytes()), "gender": True}
+    ).status_code == 422
+    assert client.put(
+        path, json={"image_base64": _b64(_blurry_img_bytes()), "liveness": True}
+    ).status_code == 422
 
 
 def test_v1_responses_have_no_gender_field():

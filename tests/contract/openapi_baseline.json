@@ -1358,6 +1358,40 @@
         "title": "StepResult",
         "type": "object"
       },
+      "UpdateGenderResponse": {
+        "properties": {
+          "face_id": {
+            "title": "Face Id",
+            "type": "string"
+          },
+          "is_male_gender_procent": {
+            "title": "Is Male Gender Procent",
+            "type": "number"
+          },
+          "liveness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liveness Score"
+          },
+          "updated": {
+            "default": true,
+            "title": "Updated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "face_id",
+          "is_male_gender_procent"
+        ],
+        "title": "UpdateGenderResponse",
+        "type": "object"
+      },
       "UpdateResponse": {
         "properties": {
           "face_id": {
@@ -2164,6 +2198,56 @@
           }
         },
         "summary": "Check Face V2"
+      }
+    },
+    "/v2/faces/{face_id}": {
+      "put": {
+        "description": "Re-enroll an existing face and return its male probability.",
+        "operationId": "update_face_v2_v2_faces__face_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateGenderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Face V2"
       }
     }
   }

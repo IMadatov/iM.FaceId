@@ -764,6 +764,25 @@ Same image gates as enroll. Does **not** store a face.
 
 **503** — gender model not installed.
 
+### `/v2/faces/{face_id}` — Update with gender
+
+Updates an existing face with a new image and returns gender probability.
+
+**Response 200**
+
+```json
+{
+  "face_id": "550e8400-e29b-41d4-a716-446655440000",
+  "updated": true,
+  "liveness_score": null,
+  "is_male_gender_procent": 0.73
+}
+```
+
+**404** — face not found.
+
+**503** — gender model not installed.
+
 ### Quality gating
 
 The `/v2` endpoints mirror `/v1`'s gating exactly: quality checks run only when `liveness: true`. **A default `/v2/faces/check` request skips blur, brightness, and size checks** and will return a confident probability for a 40-pixel motion-blurred face.

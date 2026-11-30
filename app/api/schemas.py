@@ -182,3 +182,10 @@ class CheckGenderResponse(BaseModel):
     ok: bool = True
     liveness_score: float | None = None
     is_male_gender_procent: float
+
+
+class UpdateGenderResponse(BaseModel):
+    face_id: str
+    updated: bool = True
+    liveness_score: float | None = None
+    is_male_gender_procent: float
