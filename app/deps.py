@@ -42,3 +42,10 @@ def group_rebuild_dep(request: Request) -> GroupRebuildService:
     if service is None:
         raise DependencyUnavailableError("group rebuild service not configured")
     return service
+
+
+def gender_dep(request: Request):
+    gender = getattr(request.app.state, "gender", None)
+    if gender is None:
+        raise DependencyUnavailableError("gender scorer not configured")
+    return gender

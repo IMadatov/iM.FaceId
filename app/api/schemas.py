@@ -170,3 +170,15 @@ class GroupRebuildStatus(BaseModel):
 
 class GroupRebuildListResponse(BaseModel):
     runs: list[GroupRebuildStatus]
+
+
+class FaceIdGenderResponse(BaseModel):
+    face_id: str
+    liveness_score: float | None = None
+    is_male_gender_procent: float
+
+
+class CheckGenderResponse(BaseModel):
+    ok: bool = True
+    liveness_score: float | None = None
+    is_male_gender_procent: float

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.challenge_routes import challenge_failed_handler
 from app.api.challenge_routes import router as challenge_router
 from app.api.routes import router
+from app.api.v2_routes import router as v2_router
 from sqlalchemy import update
 
 from app.application.errors import ChallengeFailedError
@@ -259,18 +260,21 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.state.testing = testing
     if testing:
         from app.pipeline.fake import FakeFacePipeline
+        from app.pipeline.fake_gender import FakeGenderScorer
         from app.pipeline.fake_liveness import FakeLivenessChecker
         from app.store.memory import MemoryFaceStore
 
         app.state.pipeline = FakeFacePipeline()
         app.state.store = MemoryFaceStore()
         app.state.liveness = FakeLivenessChecker()
+        app.state.gender = FakeGenderScorer()
         _wire_database(app, "sqlite+pysqlite:///:memory:")
     _register_exception_handlers(app)
     app.add_exception_handler(RequestValidationError, _validation_exception_handler)
     app.add_exception_handler(ChallengeFailedError, challenge_failed_handler)
     app.include_router(router)
     app.include_router(challenge_router)
+    app.include_router(v2_router)
     from app.config import get_settings
 
     settings = get_settings()
