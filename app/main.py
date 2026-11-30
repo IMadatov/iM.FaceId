@@ -215,6 +215,7 @@ async def _production_lifespan(app: FastAPI):
         raise RuntimeError(
             f"Database init failed (url={settings.database_url!r}): {exc}"
         ) from exc
+    from app.pipeline.onnx_gender import load_gender_scorer
     from app.pipeline.onnx_liveness import load_liveness_checker
 
     app.state.liveness = load_liveness_checker(
@@ -227,6 +228,16 @@ async def _production_lifespan(app: FastAPI):
             "Liveness model not loaded from %r — requests with liveness=true will return 503. "
             "Run: python scripts/download_liveness_model.py",
             settings.liveness_model_path,
+        )
+    app.state.gender = load_gender_scorer(
+        settings.gender_model_path,
+        providers=resolved.providers,
+    )
+    if not app.state.gender.ready():
+        logger.warning(
+            "Gender model not loaded from %r — /v2 requests will return 503. "
+            "Run: python scripts/download_gender_model.py",
+            settings.gender_model_path,
         )
     yield
 
