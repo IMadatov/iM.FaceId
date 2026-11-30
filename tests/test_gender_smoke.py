@@ -18,10 +18,10 @@ Two assertions, deliberately:
   images is gender-unambiguous: upstream scores all of them with a margin of
   at least 0.42 from the 0.5 boundary. A *label* comparison therefore cannot
   resolve a moderate preprocessing error -- shrinking the crop expansion from
-  1.5 to 1.0 was measured to leave every label unchanged across 24 faces,
-  while moving the probabilities by up to 3.8e-2. Comparing the probabilities
-  numerically catches it: with the correct preprocessing we reproduce
-  upstream to ~1e-5.
+  1.5 to 1.0 was measured to leave every label unchanged across all 24 faces,
+  while moving the probabilities by up to 7.2e-2. Comparing the probabilities
+  numerically catches it on all 24: with the correct preprocessing the worst
+  deviation from upstream is 1.4e-5.
 
 Faces come from the real photographs shipped inside the installed insightface
 package, so nothing has to be committed to git. ``t1.jpg`` carries several
@@ -29,6 +29,7 @@ faces at varying scales, and each image is additionally mirrored and
 rescaled, which exercises a range of crop geometries rather than one.
 """
 
+import glob
 import os
 
 import cv2
@@ -40,18 +41,28 @@ pytestmark = pytest.mark.skipif(
     reason="set RUN_GENDER_SMOKE=1 with models downloaded",
 )
 
-GENDER_MODEL_PATH = "./models/gender/genderage.onnx"
-MODEL_DIR = "./models"
+# Honor the same env vars app/config.py and scripts/download_gender_model.py
+# honor. Hardcoding these would make the gate reachable from one cwd only: an
+# operator who sets MODEL_DIR (as README invites) would download the weights
+# successfully and then be told by the skip reason that they are missing. A
+# silently-skipped oracle is the worst outcome this test can produce.
+MODEL_DIR = os.getenv("MODEL_DIR", "./models")
+GENDER_MODEL_PATH = os.getenv(
+    "GENDER_MODEL_PATH", f"{MODEL_DIR}/gender/genderage.onnx"
+)
+# Where FaceAnalysis(name="buffalo_sc", root=MODEL_DIR) expects the detector.
+DETECTOR_PACK_DIR = f"{MODEL_DIR}/models/buffalo_sc"
 
 # t1.jpg holds several faces at different scales; Tom_Hanks is a single
 # pre-aligned 112x112 crop, a weak signal for the crop constant but a free
 # extra sample. The mask_* images are deliberately excluded.
 SAMPLE_IMAGE_NAMES = ("t1", "Tom_Hanks_54745")
 
-# Measured on this model: correct preprocessing reproduces upstream to
-# ~1.1e-5 across every sample, while the smallest of the four preprocessing
-# perturbations this test exists to catch (crop 1.5 -> 1.0) moves it by
-# 3.8e-2. 1e-4 sits ~370x below that while leaving headroom over float noise.
+# Measured on this model across all 24 samples: correct preprocessing
+# reproduces upstream to a worst deviation of 1.4e-5, while the subtlest of
+# the four preprocessing perturbations this test exists to catch (crop
+# 1.5 -> 1.0) moves it to 7.2e-2. 1e-4 sits ~720x below that while keeping
+# ~7x headroom over observed float noise.
 PROB_TOLERANCE = 1e-4
 
 # The variants below yield 24 faces. Guard against this test silently
@@ -91,12 +102,30 @@ def _detected_faces():
     return samples
 
 
-@pytest.fixture(scope="module")
-def samples():
+def _require_gender_model():
     if not os.path.isfile(GENDER_MODEL_PATH):
         pytest.skip(
             f"{GENDER_MODEL_PATH} missing; run scripts/download_gender_model.py"
         )
+
+
+def _require_detector_pack():
+    """``FaceAnalysis`` auto-fetches buffalo_sc when absent.
+
+    Without this check a fresh machine running the gate gets a surprise
+    network download instead of a fast pass or a clear skip.
+    """
+    if not glob.glob(os.path.join(DETECTOR_PACK_DIR, "*.onnx")):
+        pytest.skip(
+            f"detector pack {DETECTOR_PACK_DIR} missing; "
+            "run scripts/download_models.py"
+        )
+
+
+@pytest.fixture(scope="module")
+def samples():
+    _require_gender_model()
+    _require_detector_pack()
     found = _detected_faces()
     assert len(found) >= MIN_SAMPLES, (
         f"only {len(found)} faces detected across {SAMPLE_IMAGE_NAMES}; "
@@ -138,7 +167,16 @@ class _Oracle:
 
     def evaluate(self, img, face) -> tuple[int, float]:
         """Upstream's own (gender label, P(male)) for this face. 1 means male."""
+        # Clear first: if get() ever returns without reaching the wrapped
+        # run(), a stale _pred would silently compare our fresh value against
+        # the previous face's upstream logits, and the test would pass or fail
+        # for reasons unrelated to our code.
+        self._pred = None
         gender, _age = self._model.get(img, face)
+        assert self._pred is not None, (
+            "upstream Attribute.get() returned without invoking the wrapped "
+            "session.run; the recorded prediction would be stale"
+        )
         logits = self._pred[:2].astype(np.float64)
         exp = np.exp(logits - logits.max())
         return int(gender), float((exp / exp.sum())[1])
@@ -146,6 +184,7 @@ class _Oracle:
 
 @pytest.fixture(scope="module")
 def oracle():
+    _require_gender_model()
     return _Oracle(GENDER_MODEL_PATH)
 
 
@@ -153,6 +192,7 @@ def oracle():
 def scorer():
     from app.pipeline.onnx_gender import OnnxGenderScorer
 
+    _require_gender_model()
     return OnnxGenderScorer(GENDER_MODEL_PATH)
 
 

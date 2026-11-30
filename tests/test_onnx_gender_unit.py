@@ -7,6 +7,7 @@ from app.config import Settings
 from app.domain.errors import DependencyUnavailableError
 from app.infrastructure.pipeline.onnx_gender import (
     OnnxGenderScorer,
+    _derive_input_norm,
     load_gender_scorer,
     male_probability,
 )
@@ -27,6 +28,61 @@ def _write_dummy_onnx(path, input_shape):
     model.ir_version = 8  # this onnxruntime build caps IR at 13
     onnx.save(model, str(path))
     return str(path)
+
+
+def _write_named_nodes_onnx(path, node_names):
+    """A minimal ONNX model whose graph nodes carry the given names.
+
+    ``_derive_input_norm`` decides the blob's mean/std purely from the names
+    of the first eight graph nodes, exactly as upstream ``Attribute.__init__``
+    does, so a chain of named ``Identity`` nodes is enough to pin every branch
+    without any real weights.
+    """
+    inp = helper.make_tensor_value_info("data", TensorProto.FLOAT, [1, 3, 96, 96])
+    out = helper.make_tensor_value_info("out", TensorProto.FLOAT, [1, 3, 96, 96])
+    nodes = []
+    prev = "data"
+    for i, name in enumerate(node_names):
+        nxt = "out" if i == len(node_names) - 1 else f"t{i}"
+        nodes.append(helper.make_node("Identity", [prev], [nxt], name=name))
+        prev = nxt
+    graph = helper.make_graph(nodes, "g", [inp], [out])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 8
+    onnx.save(model, str(path))
+    return str(path)
+
+
+# The mean/std pair is load-bearing and has exactly one correct value per
+# export flavour. buffalo_l's genderage.onnx bakes the 127.5/128.0
+# normalisation into the graph, so it must be fed raw pixels; applying
+# 127.5/128.0 as well normalises twice, which never raises and never looks
+# wrong -- it just collapses P(male) into a narrow band near 0.4 and labels
+# almost everyone female. These cases exist so that branch cannot be
+# "simplified away" with a green build.
+@pytest.mark.parametrize(
+    "node_names,expected",
+    [
+        # mxnet export, as in buffalo_l: feed raw 0-255 pixels.
+        (["_minusscalar0", "_mulscalar0", "conv_1_conv2d"], (0.0, 1.0)),
+        # The same intent spelled with ONNX-style op names.
+        (["Sub_0", "Mul_0", "Conv_0"], (0.0, 1.0)),
+        # bn_data in the first three nodes implies both, per upstream.
+        (["bn_data", "conv_1_conv2d"], (0.0, 1.0)),
+        # No baked-in normalisation: the blob has to do it.
+        (["conv_1_conv2d", "conv_1_batchnorm", "conv_1_relu"], (127.5, 128.0)),
+        # Sub without Mul is not enough -- upstream requires both.
+        (["_minusscalar0", "conv_1_conv2d"], (127.5, 128.0)),
+        # bn_data at index >= 3 does not count, per upstream's nid < 3.
+        (["conv_a", "conv_b", "conv_c", "bn_data"], (127.5, 128.0)),
+        # Only the first eight nodes are inspected.
+        ([f"conv_{i}" for i in range(8)] + ["_minusscalar0", "_mulscalar0"],
+         (127.5, 128.0)),
+    ],
+)
+def test_derive_input_norm_branches(tmp_path, node_names, expected):
+    path = _write_named_nodes_onnx(tmp_path / "graph.onnx", node_names)
+    assert _derive_input_norm(path) == expected
 
 
 def test_softmax_index_one_is_male():

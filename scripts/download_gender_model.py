@@ -55,7 +55,36 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _check_pin_format() -> None:
+    """Fail loudly if the pinned digest is not a SHA-256 at all.
+
+    A malformed pin can never match, so without this check every download
+    looks like a corrupt one: the operator is told the bytes are bad and the
+    good file is deleted, and because deletion happens on every attempt,
+    re-fetching 288 MB never helps. This has already happened once in this
+    script's history -- the pin was committed 63 characters long. Separate
+    "the pin is wrong" (a bug here) from "the bytes are wrong" (a bad
+    download), because the two need opposite responses.
+    """
+    try:
+        raw = bytes.fromhex(EXPECTED_SHA256)
+    except ValueError as exc:
+        raise SystemExit(
+            f"EXPECTED_SHA256 is not valid hex ({exc}): {EXPECTED_SHA256!r}. "
+            "This is a bug in this script, not a bad download; no file was "
+            "touched."
+        ) from exc
+    if len(raw) != 32:
+        raise SystemExit(
+            f"EXPECTED_SHA256 must be 64 hex chars (32 bytes), got "
+            f"{len(EXPECTED_SHA256)} chars / {len(raw)} bytes: "
+            f"{EXPECTED_SHA256!r}. This is a bug in this script, not a bad "
+            "download; no file was touched."
+        )
+
+
 def _verify_or_raise(out_path: Path) -> None:
+    _check_pin_format()
     actual = _sha256(out_path)
     if actual != EXPECTED_SHA256:
         out_path.unlink()
@@ -67,6 +96,9 @@ def _verify_or_raise(out_path: Path) -> None:
 
 
 def main() -> None:
+    # Before anything else, so a malformed pin costs nothing instead of
+    # failing at the end of a 288 MB download.
+    _check_pin_format()
     model_dir = Path(os.environ.get("MODEL_DIR", "./models"))
     out_dir = model_dir / "gender"
     out_dir.mkdir(parents=True, exist_ok=True)
