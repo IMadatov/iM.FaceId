@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     face_list_max_limit: int = 1000
     model_dir: str = "./models"
     liveness_model_path: str = "./models/liveness/minifasnet_v2.onnx"
+    gender_model_path: str = "./models/gender/genderage.onnx"
     liveness_threshold: float = 0.50
     liveness_crop_scale: float = 2.7
     liveness_max_frames: int = 5
